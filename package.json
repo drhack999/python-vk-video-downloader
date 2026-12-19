@@ -1,0 +1,65 @@
+{
+  "name": "vk-video-downloader",
+  "version": "2.0.0",
+  "description": "Modern terminal video downloader for VK, YouTube, Rutube & 1800+ sites with cookies support, road-ready 720p H.264 preset, and batch queue. Built on Ink & yoinks architecture.",
+  "type": "module",
+  "bin": {
+    "dw": "dist/cli.js",
+    "vkdw": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "build:sea": "node scripts/build-sea.mjs",
+    "dev": "tsup --watch",
+    "test": "tsx --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/cli.js",
+    "prepublishOnly": "npm test && npm run typecheck && npm run build"
+  },
+  "author": "drhack999",
+  "keywords": [
+    "vk",
+    "vk-video",
+    "video-downloader",
+    "yt-dlp",
+    "youtube",
+    "rutube",
+    "cookies",
+    "cli",
+    "tui",
+    "ink",
+    "windows"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "ffmpeg-static": "^5.3.0",
+    "ink": "^7.1.0",
+    "ink-select-input": "^6.2.0",
+    "ink-spinner": "^5.0.0",
+    "react": "^19.2.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "esbuild": "^0.25.0",
+    "tsup": "^8.5.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drhack999/python-vk-video-downloader.git"
+  },
+  "homepage": "https://github.com/drhack999/python-vk-video-downloader#readme",
+  "bugs": {
+    "url": "https://github.com/drhack999/python-vk-video-downloader/issues"
+  }
+}

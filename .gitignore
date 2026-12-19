@@ -1,0 +1,53 @@
+# Secrets and cookies (NEVER commit)
+vk_cookies.txt
+cookies.txt
+*cookies*.txt
+*.cookies
+.env
+.env.*
+!.env.example
+
+# Dependencies and build outputs
+node_modules/
+dist/
+bin/
+release/
+build/
+coverage/
+
+# Local user configs and runtime state
+.config/
+config.local.json
+history.json
+*.info.json
+
+# Downloaded media and temporary files
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+*.flv
+*.mp3
+*.m4a
+*.aac
+*.opus
+*.ogg
+*.wav
+*.part
+*.ytdl
+*.temp.*
+*.tmp
+downloads/
+MyDownloadedVkVideos/
+
+# Logs and OS/editor files
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/
+__pycache__/
+*.pyc

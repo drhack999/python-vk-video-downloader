@@ -1,172 +1,156 @@
-# 🐍 Python VK & Video Downloader
+<div align="center">
 
-📅 Последнее обновление: 2025-05-27
+# VK Video Downloader v2.0 (`dw`)
 
-Простой скрипт на Python для скачивания видео с ВКонтакте и других сайтов, поддерживаемых [`yt-dlp`](https://github.com/yt-dlp/yt-dlp). Поддерживает загрузку приватных видео через cookies, консольное меню и настройку папки для сохранения файлов.
+**Современный терминальный загрузчик видео для VK, YouTube, Rutube и 1800+ сайтов.**  
+Вставил ссылку. Выбрал пресет «В дорогу» или нужный формат. Готово.
 
----
+[![Release](https://img.shields.io/badge/release-v2.0.0-0ea5e9?style=flat-square)](https://github.com/drhack999/python-vk-video-downloader/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Ink](https://img.shields.io/badge/TUI-Ink%20%2B%20React%2019-f4f4f5?style=flat-square)](https://github.com/vadimdemedes/ink)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-52525b?style=flat-square)](#установка)
 
-## 📚 Оглавление
+![Главный экран VK Video Downloader v2.0](docs/screenshots/home.png)
 
-- [Возможности](#возможности)
-- [Требования](#требования)
-- [Установка](#установка)
-- [Настройка cookies для VK](#настройка-cookies-для-vk)
-- [Запуск скрипта](#запуск-скрипта)
-- [Частые проблемы](#частые-проблемы)
-- [Лицензия](#лицензия)
-- [Благодарности](#благодарности)
-
----
-
-## ✅ Возможности
-
-- Скачивание видео с **VK** 
-- Поддержка **приватных** видео через cookies
-- Консольное меню для управления загрузками
-- Возможность выбрать папку сохранения
-- Отображение прогресса загрузки
+</div>
 
 ---
 
-## ⚙️ Требования
+## Зачем v2.0
 
-- **Python** 3.7 или новее
-- **yt-dlp** (`pip install yt-dlp`)
-- **FFmpeg** 
+Старый консольный скрипт `dw.py` вырос в полноценное TUI-приложение на TypeScript + Ink (React для терминала), построенное на базе открытой архитектуры [pablostanley/yoinks](https://github.com/pablostanley/yoinks) (MIT License) и движка [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+
+- Полноценная поддержка **VK / VK Video** (включая приватные видео через `vk_cookies.txt` или cookies напрямую из браузера).
+- Режим **«В дорогу»**: компактный `720p MP4 (H.264 + AAC)`, который воспроизводится на любом телефоне без огромного веса.
+- **Пакетная загрузка и очередь**: вставляйте сразу несколько ссылок или целый плейлист и качайте за один проход с общим прогрессом.
+- **Автоподхват буфера обмена** (`Tab`), история последних ссылок (`↑`/`↓`) и кликабельный интерфейс мышью.
+- **Автоматическая работа без настройки окружения**: Windows-релиз содержит готовый `dw.exe` и встроенный `ffmpeg.exe`, а `yt-dlp` подгружается автоматически при первом запуске.
+- **Темы и язык**: `auto` / `light` / `dark` (`Ctrl+T`) и переключение `RU / EN` (`Ctrl+L`).
+- **Опциональный прокси** (HTTP/SOCKS5) для локальных клиентов вроде Xray/VLESS.
 
 ---
 
-## 💾 Установка
+## Скриншоты
 
-### 1. Установка Python
+### Выбор пресета и ручной режим форматов
+![Экран выбора пресета](docs/screenshots/presets.png)
 
-1. Перейдите на сайт: [python.org/downloads](https://www.python.org/downloads/)
-2. Скачайте и установите Python.
-3. Во время установки **поставьте галочку "Add Python to PATH"**.
+### Очередь загрузки в дорогу
+![Экран очереди и прогресса](docs/screenshots/queue.png)
 
-Проверьте установку:
+### Светлая тема
+![Светлая тема терминала](docs/screenshots/light.png)
+
+---
+
+## Установка
+
+### Вариант 1: Готовый релиз для Windows (без Python, Node.js и PATH)
+
+1. Скачайте архив `vk-video-downloader-v2.0.0-win-x64.zip` (или отдельный `vk-video-downloader-v2.0.0-win-x64.exe`) со страницы [GitHub Releases](https://github.com/drhack999/python-vk-video-downloader/releases/tag/v2.0.0).
+2. Распакуйте в любую папку.
+3. Запустите `start.bat` (или `dw.exe` в Windows Terminal).
+
+В портативном архиве уже лежит `bin/ffmpeg.exe`. Утилита `yt-dlp.exe` скачается автоматически при первом запуске в `%USERPROFILE%\.vk-video-downloader\bin`.
+
+### Вариант 2: Из исходников (Node.js 20+)
 
 ```bash
-python --version
-pip --version
+git clone https://github.com/drhack999/python-vk-video-downloader.git
+cd python-vk-video-downloader
+npm install
+npm run build
+npm link
 ```
 
-### 2. Скачивание скрипта
-
-- Скачайте ZIP с GitHub или клонируйте репозиторий:
-
-```bash
-git clone https://github.com/your_username/vk-video-downloader.git
-```
-
-- Распакуйте в удобную папку:
-
-```plaintext
-C:\Users\Вы\Documents\VK_Downloader\
-```
-
-### 3. Установка yt-dlp
-
-```bash
-pip install yt-dlp
-```
-
-### 4. Установка FFmpeg
-
-**Windows:**
-
-1. Скачайте FFmpeg: [https://ffmpeg.org/download.html](https://ffmpeg.org/download.html)
-2. Рекомендуем сборки от [gyan.dev](https://www.gyan.dev/ffmpeg/builds/)
-3. Распакуйте и добавьте `bin/` в переменную среды `PATH`
-4. Проверьте установку:
-
-```bash
-ffmpeg -version
-```
-
-**macOS:**
-
-```bash
-brew install ffmpeg
-```
-
-**Linux (Ubuntu/Debian):**
-
-```bash
-sudo apt update && sudo apt install ffmpeg
-```
+После `npm link` программа доступна глобально командами `dw` и `vkdw`.
 
 ---
 
-## 🍪 Настройка Cookies для VK
-
-### Зачем нужны cookies?
-
-Приватные видео доступны только авторизованным пользователям. Скрипт использует cookies, чтобы представиться как вы.
-
-### Получение cookies:
-
-1. Используйте Firefox и расширение [`cookies.txt`](https://addons.mozilla.org/en-US/firefox/addon/cookies-txt/)
-2. Авторизуйтесь на [vk.com](https://vk.com)
-3. Кликните по иконке расширения
-4. Нажмите “Download cookies.txt”
-5. Переименуйте в `vk_cookies.txt` и положите рядом со скриптом
-
-Пример строки в файле:
-
-```txt
-.vk.com	TRUE	/	TRUE	1700000000	remixsid	abc123456...
-```
-
----
-
-## 🚀 Запуск скрипта
-
-1. Откройте терминал или командную строку
-2. Перейдите в папку:
+## Использование
 
 ```bash
-cd путь_к_папке_со_скриптом
+dw                                       # интерактивный TUI
+dw https://vkvideo.ru/video-123_456      # сразу к выбору пресета или формата
+dw --preset road https://youtu.be/...    # 720p H.264 MP4 в дорогу без меню
+dw --preset audio https://vk.com/...     # только аудио (MP3)
+dw url1 url2 url3                        # открыть очередь пакетной загрузки
+dw --playlist https://...                # разобрать плейлист в очередь
 ```
 
-3. Запустите:
+### Основные флаги CLI
+
+| Флаг | Описание |
+| --- | --- |
+| `-o, --output <dir>` | Папка сохранения (по умолчанию системная `~/Downloads`) |
+| `--cookies <path>` | Путь к Netscape-файлу `cookies.txt` |
+| `--cookies-from-browser <name>` | `firefox`, `chrome`, `edge`, `yandex`, `brave`, `opera`, `safari` |
+| `--proxy <url>` | HTTP/SOCKS5 прокси (например, `http://127.0.0.1:10808`) |
+| `--preset <road\|best\|audio>` | Быстрый запуск без меню выбора |
+| `--playlist` | Раскрыть ссылку на плейлист в очередь |
+| `--theme <auto\|light\|dark>` | Тема интерфейса на текущий запуск |
+| `--lang <ru\|en>` | Язык интерфейса на текущий запуск |
+| `-h, --help` | Справка |
+| `-v, --version` | Версия |
+
+### Горячие клавиши в TUI
+
+- `Enter` - подтвердить ссылку / запустить загрузку
+- `Tab` - подставить ссылку (или несколько ссылок) из буфера обмена
+- `↑ / ↓` - история последних ссылок или навигация по меню
+- `Ctrl+Q` - открыть очередь загрузки
+- `Ctrl+S` - настройки (папка, cookies, браузер, прокси, тема, язык)
+- `Ctrl+T` - переключить тему (`auto` / `light` / `dark`)
+- `Ctrl+L` - переключить язык (`RU` / `EN`)
+- `Esc` - назад / отменить текущую загрузку
+- `Ctrl+C` - выход
+
+Настройки и история сохраняются локально в `~/.config/vk-video-downloader/`. Мышь также поддерживается: можно кликать по кнопке, пресетам, форматам, подсказкам в футере и логотипу (возврат домой).
+
+---
+
+## Cookies для приватных видео VK
+
+Есть два удобных способа:
+
+### 1. Из браузера (быстрее всего)
+1. Нажмите `Ctrl+S` в приложении.
+2. Переключите режим cookies на `браузер` и выберите `firefox`, `chrome`, `edge`, `yandex` или другой браузер.
+3. Примечание: Chromium-браузеры (Chrome/Edge) на Windows блокируют файл базы cookies, пока открыты. Если видите ошибку доступа - закройте браузер, выберите Firefox или используйте файл `vk_cookies.txt`.
+
+### 2. Файл `vk_cookies.txt`
+1. Войдите в VK в браузере (удобнее всего в Firefox).
+2. Экспортируйте cookies в формате **Netscape** через расширение `cookies.txt`.
+3. Сохраните файл как `vk_cookies.txt` рядом с `dw.exe` (или в рабочей папке проекта) - программа найдёт его автоматически.
+4. Либо укажите путь к любому `.txt` файлу в настройках (`Ctrl+S`) или через `--cookies <path>`.
+
+> Никогда не публикуйте `vk_cookies.txt` в GitHub или публичных чатах. В этом репозитории `vk_cookies.txt`, `*cookies*.txt` и `.env` добавлены в `.gitignore`.
+
+---
+
+## Разработка и сборка
 
 ```bash
-python dw.py
+npm run typecheck    # проверка типов TypeScript
+npm test             # запуск модульных тестов
+npm run build        # сборка dist/cli.js (tsup)
+npm run build:sea    # сборка standalone Windows .exe и портативного zip в release/
 ```
 
-4. Следуйте меню:
-   - Введите URL
-   - Укажите путь к cookies (например, `vk_cookies.txt`)
-   - Выберите папку для скачивания
-   - Запустите загрузку
+Сборка standalone `.exe` использует встроенный в Node.js 26 механизм Single Executable Applications (`--build-sea`).
 
 ---
 
-## 🛠 Частые проблемы
+## Благодарности
 
-| Ошибка                                              | Решение                                                     |
-| --------------------------------------------------- | ----------------------------------------------------------- |
-| `'python' is not recognized`                        | Python не в PATH. Переустановите с галочкой `Add to PATH`   |
-| `No module named 'yt_dlp'`                          | Установите: `pip install yt-dlp`                            |
-| `does not look like a Netscape format cookies file` | Используйте расширение `cookies.txt` для Firefox            |
-| Видео без звука или не открывается                  | Установите FFmpeg                                           |
-| `This video is only available for registered users` | Проверьте cookies: залогиньтесь и экспортируйте файл заново |
+- [Pablo Stanley](https://github.com/pablostanley) за отличный дизайн и архитектуру [yoinks](https://github.com/pablostanley/yoinks) (MIT License).
+- Команде [yt-dlp](https://github.com/yt-dlp/yt-dlp) за поддержку VK и 1800+ видеохостингов.
+- [Ink](https://github.com/vadimdemedes/ink) и сообществу Open Source.
 
----
+## Лицензия
 
-## 📄 Лицензия
+Проект распространяется под лицензией [MIT](LICENSE) с сохранением авторства `Pablo Stanley (yoinks)` и `drhack999`.
 
-Проект распространяется "как есть", без гарантий. Используйте на свой страх и риск. Соблюдайте законы и авторские права.
-
----
-
-## 🙏 Благодарности
-
-- Разработчикам [yt-dlp](https://github.com/yt-dlp/yt-dlp)
-- Сообществу Python
-- Firefox и расширению `cookies.txt`
-
----
-
+Инструмент предназначен для личного архивирования контента. Соблюдайте правила платформ и авторские права.
