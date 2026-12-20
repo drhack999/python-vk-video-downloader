@@ -1,14 +1,30 @@
-import React, {useEffect, useMemo, useState} from 'react'
+import React, {useEffect, useMemo, useRef, useState} from 'react'
 import {Box, Text} from 'ink'
-import {type Theme, useTheme} from '../theme.js'
+import {type Theme, type ThemeMode, useTheme} from '../theme.js'
 
-const ART = [
+const DEFAULT_ART = [
   '▓ ▓ █ █   █▀▄ ▓   ▓',
   '█ ▓ ▓▀▄   █ ▓ █ ▄ █',
   ' ▀  ▀ ▀   ▀▀   ▀ ▀ ',
 ]
-const GRID = ART.map(line => [...line])
-const ROWS = GRID.length
+
+const THEME_ART: Partial<Record<ThemeMode, string[]>> = {
+  genshin: [
+    '   ✦   ▓ ▓ █ █   █▀▄ ▓   ▓   ✦  ',
+    ' ✦ ◈ ✦ █ ▓ ▓▀▄   █ ▓ █ ▄ █ ✦ ◈ ✦',
+    '   ✦    ▀  ▀ ▀   ▀▀   ▀ ▀    ✦  ',
+  ],
+  cyberpunk: [
+    '//█▀  ▓ ▓ █ █   █▀▄ ▓   ▓  ▀█//',
+    '>>█   █ ▓ ▓▀▄   █ ▓ █ ▄ █   █<<',
+    '//█▄   ▀  ▀ ▀   ▀▀   ▀ ▀   ▄█//',
+  ],
+  rdr: [
+    '═★═   ▓ ▓ █ █   █▀▄ ▓   ▓   ═★═',
+    '«◈»   █ ▓ ▓▀▄   █ ▓ █ ▄ █   «◈»',
+    '═★═    ▀  ▀ ▀   ▀▀   ▀ ▀    ═★═',
+  ],
+}
 
 const INTRO_MS = 900
 const INTRO_SPREAD_MS = 550
@@ -18,36 +34,73 @@ const TILT = 2
 const HALF = 2.4
 const LIGHTER: Record<string, string> = {'█': '▒', '▓': '░'}
 const HALF_BLOCKS = new Set(['▀', '▄'])
+const ORNAMENTS = new Set(['✦', '◈', '★', '═', '«', '»', '/', '>', '<'])
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3)
 
 type Phase = 'intro' | 'idle' | 'sweep'
 
-function cellAt(ch: string, row: number, col: number, phase: Phase, t: number, delay: number, theme: Theme) {
-  if (ch === ' ' || phase === 'idle') return {ch, color: theme.primary, dim: false}
+function baseColor(ch: string, theme: Theme): string | undefined {
+  if (ORNAMENTS.has(ch)) return theme.secondaryAccent ?? theme.accent ?? theme.primary
+  return theme.primary
+}
+
+function cellAt(
+  ch: string,
+  row: number,
+  col: number,
+  rows: number,
+  cols: number,
+  phase: Phase,
+  t: number,
+  delay: number,
+  theme: Theme,
+) {
+  const color = baseColor(ch, theme)
+  if (ch === ' ' || phase === 'idle') return {ch, color, dim: false}
   if (phase === 'intro') {
     const dt = t - delay
-    if (dt < 0) return {ch: ' ', color: theme.primary, dim: false}
-    if (dt < 110) return {ch: HALF_BLOCKS.has(ch) ? ch : '░', color: theme.gray, dim: theme.dimSecondary}
-    if (dt < 220) return {ch: HALF_BLOCKS.has(ch) ? ch : '▒', color: theme.gray, dim: theme.dimSecondary}
-    return {ch, color: theme.primary, dim: false}
+    if (dt < 0) return {ch: ' ', color, dim: false}
+    if (dt < 110) {
+      return {
+        ch: HALF_BLOCKS.has(ch) || ORNAMENTS.has(ch) ? ch : '░',
+        color: theme.gray,
+        dim: theme.dimSecondary,
+      }
+    }
+    if (dt < 220) {
+      return {
+        ch: HALF_BLOCKS.has(ch) || ORNAMENTS.has(ch) ? ch : '▒',
+        color: theme.gray,
+        dim: theme.dimSecondary,
+      }
+    }
+    return {ch, color, dim: false}
   }
-  const cols = GRID[0]!.length
-  const pMin = -TILT * ROWS - HALF
+  const pMin = -TILT * rows - HALF
   const pMax = cols + HALF
   const p = pMin + ease(t / SWEEP_MS) * (pMax - pMin)
-  const d = Math.abs(col - (ROWS - 1 - row) * TILT - p)
+  const d = Math.abs(col - (rows - 1 - row) * TILT - p)
   if (d <= HALF && 1 - d / HALF > 0.35) {
     if (HALF_BLOCKS.has(ch)) return {ch, color: theme.gray, dim: theme.dimSecondary}
     return {ch: LIGHTER[ch] ?? ch, color: theme.accent ?? theme.primary, dim: false}
   }
-  return {ch, color: theme.primary, dim: false}
+  return {ch, color, dim: false}
 }
 
-function renderRow(row: number, phase: Phase, t: number, delays: number[], theme: Theme) {
+function renderRow(
+  rowChars: string[],
+  row: number,
+  rows: number,
+  cols: number,
+  phase: Phase,
+  t: number,
+  rowDelays: number[],
+  theme: Theme,
+) {
   const segments: Array<{text: string; color?: string; dim: boolean}> = []
-  GRID[row]!.forEach((ch, col) => {
-    const cell = cellAt(ch, row, col, phase, t, delays[col] ?? 0, theme)
+  rowChars.forEach((ch, col) => {
+    const cell = cellAt(ch, row, col, rows, cols, phase, t, rowDelays[col] ?? 0, theme)
     const last = segments[segments.length - 1]
     if (last && ((last.color === cell.color && last.dim === cell.dim) || cell.ch === ' ')) last.text += cell.ch
     else segments.push({text: cell.ch, color: cell.color, dim: cell.dim})
@@ -62,9 +115,20 @@ function renderRow(row: number, phase: Phase, t: number, delays: number[], theme
 export function Logo({staticMode = false}: {staticMode?: boolean}) {
   const theme = useTheme()
   const animated = !staticMode && Boolean(process.stdout.isTTY)
-  const delays = useMemo(() => GRID.map(row => row.map(() => Math.random() * INTRO_SPREAD_MS)), [])
+  const grid = useMemo(() => (THEME_ART[theme.mode] ?? DEFAULT_ART).map(line => [...line]), [theme.mode])
+  const delays = useMemo(() => grid.map(row => row.map(() => Math.random() * INTRO_SPREAD_MS)), [grid])
   const [phase, setPhase] = useState<Phase>(animated ? 'intro' : 'idle')
   const [t, setT] = useState(0)
+  const prevMode = useRef(theme.mode)
+
+  useEffect(() => {
+    if (!animated) return
+    if (prevMode.current !== theme.mode) {
+      prevMode.current = theme.mode
+      setT(0)
+      setPhase('sweep')
+    }
+  }, [theme.mode, animated])
 
   useEffect(() => {
     if (!animated) return
@@ -89,10 +153,13 @@ export function Logo({staticMode = false}: {staticMode?: boolean}) {
     return () => clearInterval(id)
   }, [phase, animated])
 
+  const rows = grid.length
+  const cols = grid[0]?.length ?? 0
+
   return (
     <Box flexDirection="column" flexShrink={0}>
-      {GRID.map((_, row) => (
-        <Text key={row}>{renderRow(row, phase, t, delays[row]!, theme)}</Text>
+      {grid.map((rowChars, row) => (
+        <Text key={row}>{renderRow(rowChars, row, rows, cols, phase, t, delays[row] ?? [], theme)}</Text>
       ))}
     </Box>
   )

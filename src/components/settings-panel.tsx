@@ -13,18 +13,18 @@ import {
   type SupportedBrowser,
 } from '../lib/cookies.js'
 import {shortenPath} from '../lib/format.js'
-import {nextThemeMode, useTheme} from '../theme.js'
+import {THEME_MODES, type ThemeMode, useTheme} from '../theme.js'
 import {FramedInput} from './framed-input.js'
 import {Panel} from './panel.js'
 import {TextInput} from './text-input.js'
 
-type SubView = 'menu' | 'outDir' | 'cookiesFile' | 'cookiesFileInput' | 'cookiesBrowser' | 'proxy'
+type SubView = 'menu' | 'outDir' | 'cookiesFile' | 'cookiesFileInput' | 'cookiesBrowser' | 'proxy' | 'theme'
 
 function Indicator({isSelected}: IndicatorProps) {
   const theme = useTheme()
   return (
     <Box marginRight={1}>
-      <Text color={theme.accent ?? theme.primary}>{isSelected ? '❯' : ' '}</Text>
+      <Text color={theme.accent ?? theme.primary}>{isSelected ? theme.icons.active : ' '}</Text>
     </Box>
   )
 }
@@ -93,7 +93,7 @@ export function SettingsPanel({
     {key: 'cookies', value: 'cookies', label: `${dict.settingCookies}: ${cookiesValueLabel}`},
     {key: 'cookiesFile', value: 'cookiesFile', label: `${dict.cookiesFilePick.split(' ')[0] === 'Выберите' ? 'Файл cookies' : 'Cookies file'}: ${config.cookiesFile ? path.basename(config.cookiesFile) : autoCookieFile ? path.basename(autoCookieFile) : '-'}`},
     {key: 'browser', value: 'browser', label: `${dict.settingBrowser}: ${config.cookiesBrowser ?? 'firefox'}`},
-    {key: 'proxy', value: 'proxy', label: `${dict.settingProxy}: ${config.proxy ? config.proxy : dict.proxyOff}`},
+    {key: 'theme', value: 'theme', label: `${dict.settingTheme}: ${dict.themes[config.theme]}`},
     {key: 'theme', value: 'theme', label: `${dict.settingTheme}: ${config.theme}`},
     {key: 'lang', value: 'lang', label: `${dict.settingLang}: ${config.lang.toUpperCase()}`},
     {key: 'back', value: 'back', label: dict.settingBack},
@@ -113,15 +113,15 @@ export function SettingsPanel({
       } else {
         onUpdate({...config, cookiesMode: next})
       }
-    } else if (item.value === 'cookiesFile') {
-      setSub('cookiesFile')
+    } else if (item.value === 'theme') {
+      setSub('theme')
     } else if (item.value === 'browser') {
       setSub('cookiesBrowser')
     } else if (item.value === 'proxy') {
       setTextVal(config.proxy ?? '')
       setSub('proxy')
     } else if (item.value === 'theme') {
-      onUpdate({...config, theme: nextThemeMode(config.theme)})
+      setSub('theme')
     } else if (item.value === 'lang') {
       onUpdate({...config, lang: nextLang(config.lang)})
     }
@@ -298,6 +298,36 @@ export function SettingsPanel({
       </Box>
     )
   }
+  
+if (sub === 'theme') {
+  const items = [
+    ...THEME_MODES.map(mode => ({
+      key: mode,
+      value: mode,
+      label: `${mode === config.theme ? `${theme.icons.ok} ` : '  '}${dict.themes[mode]}`,
+    })),
+    {key: 'back', value: '__back__', label: dict.settingBack},
+  ]
+  return (
+    <Box flexDirection="column" alignItems="center">
+      <Panel title={dict.themeTitle} width={panelW}>
+        <SelectInput
+          isFocused={isTTY}
+          indicatorComponent={Indicator}
+          itemComponent={Item}
+          items={items}
+          onSelect={item => {
+            if (item.value === '__back__') setSub('menu')
+            else {
+              onUpdate({...config, theme: item.value as ThemeMode})
+              setNote(dict.savedBadge)
+            }
+          }}
+        />
+      </Panel>
+    </Box>
+  )
+}
 
   if (sub === 'proxy') {
     return (

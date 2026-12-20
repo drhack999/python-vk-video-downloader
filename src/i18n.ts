@@ -1,6 +1,6 @@
+import type {ThemeMode} from './theme.js'
 export const LANGS = ['ru', 'en'] as const
 export type Lang = (typeof LANGS)[number]
-
 export function isLang(value: unknown): value is Lang {
   return typeof value === 'string' && (LANGS as readonly string[]).includes(value)
 }
@@ -8,7 +8,6 @@ export function isLang(value: unknown): value is Lang {
 export function nextLang(lang: Lang): Lang {
   return lang === 'ru' ? 'en' : 'ru'
 }
-
 export type Strings = {
   tagline: string
   sites: string
@@ -66,6 +65,8 @@ export type Strings = {
   settingBrowser: string
   settingProxy: string
   settingTheme: string
+  themeTitle: string
+  themes: Record<ThemeMode, string>
   settingLang: string
   settingBack: string
   cookiesAuto: (file?: string) => string
@@ -126,10 +127,9 @@ export type Strings = {
 
 const ru: Strings = {
   tagline: 'vk, youtube и 1800+ сайтов. вставил. скачал. в дорогу.',
-  sites: 'vk video · youtube · rutube · x · instagram · tiktok · +1800 сайтов',
+  sites: 'vk video · youtube · pinterest · rutube · x · instagram · tiktok · +1800 сайтов',
   pasteTitle: 'Вставьте ссылку (или несколько через пробел)',
-  placeholder: 'https://vkvideo.ru/video... или https://youtu.be/...',
-  goButton: 'скачать',
+  placeholder: 'https://vkvideo.ru/... · https://youtu.be/... · https://pin.it/...',  goButton: 'скачать',
   doneLabel: '↵ скачать ещё',
   clipboardSingle: 'ссылка в буфере обмена - ⇥ вставить',
   clipboardMulti: n => `${n} ссылок в буфере обмена - ⇥ в очередь`,
@@ -181,6 +181,15 @@ const ru: Strings = {
   settingBrowser: 'Браузер для cookies',
   settingProxy: 'Прокси (HTTP/SOCKS5)',
   settingTheme: 'Тема',
+  themeTitle: 'Выбор оформления',
+  themes: {
+  auto: 'Авто (терминал)',
+  light: 'Светлая',
+  dark: 'Тёмная',
+  genshin: '✦ Genshin Impact',
+  cyberpunk: 'Cyberpunk 2077',
+  rdr: '★ Red Dead Redemption',
+  },
   settingLang: 'Язык',
   settingBack: '<- Назад',
   cookiesAuto: file => (file ? `авто (${file})` : 'авто (не найден)'),
@@ -246,9 +255,9 @@ const ru: Strings = {
 
 const en: Strings = {
   tagline: 'vk, youtube & 1800+ sites. paste. grab. go.',
-  sites: 'vk video · youtube · rutube · x · instagram · tiktok · +1800 more',
+  sites: 'vk video · youtube · pinterest · rutube · x · instagram · tiktok · +1800 more',
   pasteTitle: 'Paste a link (or multiple separated by spaces)',
-  placeholder: 'https://vkvideo.ru/video... or https://youtu.be/...',
+  placeholder: 'https://vkvideo.ru/... · https://youtu.be/... · https://pin.it/...',
   goButton: 'grab',
   doneLabel: '↵ grab another',
   clipboardSingle: 'link in clipboard - ⇥ to paste',
@@ -301,6 +310,15 @@ const en: Strings = {
   settingBrowser: 'Cookies browser',
   settingProxy: 'Proxy (HTTP/SOCKS5)',
   settingTheme: 'Theme',
+  themeTitle: 'Choose theme',
+  themes: {
+  auto: 'Auto (terminal)',
+  light: 'Light',
+  dark: 'Dark',
+  genshin: '✦ Genshin Impact',
+  cyberpunk: 'Cyberpunk 2077',
+  rdr: '★ Red Dead Redemption',
+  },
   settingLang: 'Language',
   settingBack: '<- Back',
   cookiesAuto: file => (file ? `auto (${file})` : 'auto (not found)'),
