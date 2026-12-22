@@ -6,6 +6,7 @@ export type Platform = {
 const PLATFORMS: Array<{hosts: string[]; platform: Platform}> = [
   {hosts: ['vk.com', 'vkvideo.ru', 'vk.ru'], platform: {key: 'vk', label: 'VK Video'}},
   {hosts: ['youtube.com', 'youtu.be', 'music.youtube.com'], platform: {key: 'youtube', label: 'YouTube'}},
+  {hosts: ['pinterest.com', 'pinterest.ru', 'pin.it'], platform: {key: 'pinterest', label: 'Pinterest'}},
   {hosts: ['rutube.ru'], platform: {key: 'rutube', label: 'Rutube'}},
   {hosts: ['x.com', 'twitter.com'], platform: {key: 'x', label: 'X / Twitter'}},
   {hosts: ['instagram.com'], platform: {key: 'instagram', label: 'Instagram'}},
@@ -31,6 +32,10 @@ export function detectPlatform(url: string): Platform {
     if (hosts.some(h => hostname === h || hostname.endsWith(`.${h}`))) {
       return platform
     }
+  }
+
+  if (/(^|\.)pinterest\.[a-z.]+$/.test(hostname)) {
+    return {key: 'pinterest', label: 'Pinterest'}
   }
 
   return {key: 'generic', label: hostname.replace(/^www\./, '')}
