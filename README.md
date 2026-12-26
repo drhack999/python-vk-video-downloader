@@ -57,6 +57,29 @@
 
 ---
 
+## JS DW для Android (APK + YouTube ReVanced)
+
+Мобильная версия `JS DW` на **Kotlin + Jetpack Compose + Chaquopy (`Python 3.14`) + `yt-dlp` + `gallery-dl` + нативный `MediaMuxer`** (~46.4 MB, `arm64-v8a`, без тяжёлого `ffmpeg`):
+
+- **Шторка поверх любого приложения** («Поделиться» -> `Скачать в JS DW`) и прямая привязка к кнопке **«Скачать» в YouTube ReVanced** (`com.jeslava.jsdw`).
+- **Автоматическая вырезка рекламы (SponsorBlock)** по ключевым кадрам прямо на телефоне.
+- **Выбор русской озвучки / дубляжа** на мультиязычных видео YouTube (MrBeast и др.).
+- **Instagram `PolarisLoggedOut` без cookies**, TikTok `/photo/`, Pinterest, VK/Rutube/OK.ru/Dzen, диагностика IP (`Global` vs `RU`), локальные cookies без облачного бэкапа и 3 сменные иконки (`Cyber Minimal`, `3D Obsidian`, `Pixel Cyan`).
+
+- **Подробный гайд, все скриншоты и пошаговая настройка ReVanced:** [docs/ANDROID.md](docs/ANDROID.md)
+- **Официальное скачивание ReVanced:** [revanced.app](https://revanced.app/) / [ReVanced Manager (GitHub)](https://github.com/ReVanced/revanced-manager/releases/latest)
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/android/home.png" alt="Главная Android" width="180" /><br /><sub>Главная</sub></td>
+    <td align="center"><img src="docs/android/share_mrbeast.png" alt="Шторка YouTube" width="180" /><br /><sub>24 озвучки и SponsorBlock</sub></td>
+    <td align="center"><img src="docs/android/queue_sb.png" alt="Очередь Android" width="180" /><br /><sub>SponsorBlock -73s</sub></td>
+    <td align="center"><img src="docs/android/settings.png" alt="Настройки Android" width="180" /><br /><sub>ReVanced и темы</sub></td>
+  </tr>
+</table>
+
+---
+
 ## Поддерживаемые площадки
 
 | Площадка | Видео | Фото / карусель | Движок | Прямой RU-обход | Примечание |

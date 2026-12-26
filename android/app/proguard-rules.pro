@@ -1,0 +1,7 @@
+-keep class com.chaquo.python.** { *; }
+-keepclassmembers class com.jeslava.jsdw.core.PythonBridge** { *; }
+-keepattributes *Annotation*
+-keepattributes Signature
+-keepclassmembers class kotlinx.serialization.json.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
