@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
+import {rcedit} from 'rcedit'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = path.join(root, 'build')
@@ -10,6 +11,8 @@ const releaseDir = path.join(root, 'release')
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
 const baseName = `js-dw-v${version}-win-x64`
 const portableDir = path.join(releaseDir, baseName)
+const iconsSrcDir = path.join(root, 'assets', 'icons')
+const defaultIconPath = path.join(iconsSrcDir, 'cyber-minimal.ico')
 
 fs.rmSync(buildDir, {recursive: true, force: true})
 fs.rmSync(releaseDir, {recursive: true, force: true})
@@ -18,6 +21,7 @@ fs.mkdirSync(portableDir, {recursive: true})
 
 const esmBundle = path.join(buildDir, 'sea-entry.mjs')
 const seaConfigPath = path.join(buildDir, 'sea-config.json')
+const seaBlobPath = path.join(buildDir, 'sea-prep.blob')
 const exeOut = path.join(portableDir, 'js-dw.exe')
 
 // Stub optional/external packages that are not available inside a single executable
@@ -39,7 +43,7 @@ const stubPlugin = {
   },
 }
 
-console.log('[1/4] Bundling ESM entry for Node SEA...')
+console.log('[1/5] Bundling ESM entry for Node SEA...')
 await build({
   entryPoints: [path.join(root, 'scripts', 'sea-entry.tsx')],
   bundle: true,
@@ -60,7 +64,7 @@ await build({
 
 const seaConfig = {
   main: esmBundle,
-  output: exeOut,
+  output: seaBlobPath,
   mainFormat: 'module',
   disableExperimentalSEAWarning: true,
   useSnapshot: false,
@@ -68,16 +72,67 @@ const seaConfig = {
 }
 fs.writeFileSync(seaConfigPath, `${JSON.stringify(seaConfig, null, 2)}\n`, 'utf8')
 
-console.log('[2/4] Building standalone Windows executable with Node SEA...')
+console.log('[2/5] Generating SEA blob...')
 let seaBuilt = false
 try {
-  execFileSync(process.execPath, ['--build-sea', seaConfigPath], {stdio: 'inherit'})
+  execFileSync(process.execPath, ['--experimental-sea-config', seaConfigPath], {stdio: 'inherit'})
+  if (!fs.existsSync(seaBlobPath)) throw new Error('SEA blob was not generated.')
+
+  console.log('[3/5] Branding node.exe copy with rcedit BEFORE postject SEA injection...')
+  fs.copyFileSync(process.execPath, exeOut)
+
+  if (fs.existsSync(defaultIconPath)) {
+    await rcedit(exeOut, {
+      icon: defaultIconPath,
+      'file-version': `${version}.0`,
+      'product-version': `${version}.0`,
+      'version-string': {
+        ProductName: 'JS DW',
+        FileDescription: 'JS DW - Terminal Media Downloader',
+        CompanyName: 'drhack999',
+        OriginalFilename: 'js-dw.exe',
+        InternalFilename: 'js-dw',
+        LegalCopyright: 'MIT License - Pablo Stanley (yoinks), drhack999, Anton (mamals5755-sketch)',
+      },
+    })
+  } else {
+    console.warn('Warning: default icon not found at', defaultIconPath)
+  }
+
+  console.log('[3.5/5] Injecting SEA blob with postject...')
+  const postjectCli = path.join(root, 'node_modules', 'postject', 'dist', 'cli.js')
+  execFileSync(
+    process.execPath,
+    [
+      postjectCli,
+      exeOut,
+      'NODE_SEA_BLOB',
+      seaBlobPath,
+      '--sentinel-fuse',
+      'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
+    ],
+    {stdio: 'inherit'},
+  )
+
   seaBuilt = fs.existsSync(exeOut)
 } catch (err) {
-  console.warn('Node --build-sea failed, falling back to portable JS launcher:', err instanceof Error ? err.message : String(err))
+  console.warn(
+    'rcedit + postject SEA pipeline failed, falling back to plain --build-sea:',
+    err instanceof Error ? err.message : String(err),
+  )
+  // Fallback to native --build-sea (still runnable, without custom icon)
+  try {
+    const fallbackConfig = {...seaConfig, output: exeOut}
+    const fallbackPath = path.join(buildDir, 'sea-config-fallback.json')
+    fs.writeFileSync(fallbackPath, `${JSON.stringify(fallbackConfig, null, 2)}\n`, 'utf8')
+    execFileSync(process.execPath, ['--build-sea', fallbackPath], {stdio: 'inherit'})
+    seaBuilt = fs.existsSync(exeOut)
+  } catch (err2) {
+    console.warn('Fallback --build-sea also failed:', err2 instanceof Error ? err2.message : String(err2))
+  }
 }
 
-console.log('[3/4] Assembling portable package...')
+console.log('[4/5] Assembling portable package...')
 if (!seaBuilt) {
   fs.mkdirSync(path.join(portableDir, 'dist'), {recursive: true})
   fs.copyFileSync(path.join(root, 'dist', 'cli.js'), path.join(portableDir, 'dist', 'cli.js'))
@@ -89,16 +144,25 @@ if (!seaBuilt) {
 const binOut = path.join(portableDir, 'bin')
 fs.mkdirSync(binOut, {recursive: true})
 
-// Bundle ffmpeg.exe from ffmpeg-static if present
 const ffmpegStatic = path.join(root, 'node_modules', 'ffmpeg-static', 'ffmpeg.exe')
 if (fs.existsSync(ffmpegStatic)) {
   fs.copyFileSync(ffmpegStatic, path.join(binOut, 'ffmpeg.exe'))
 }
 
-// Bundle standalone gallery-dl.exe if present in local bin/
 const galleryDlLocal = path.join(root, 'bin', 'gallery-dl.exe')
 if (fs.existsSync(galleryDlLocal)) {
   fs.copyFileSync(galleryDlLocal, path.join(binOut, 'gallery-dl.exe'))
+}
+
+// Copy all 3 selectable icons (.ico + .png) into portable package for Desktop shortcut switcher
+const iconsOut = path.join(portableDir, 'icons')
+if (fs.existsSync(iconsSrcDir)) {
+  fs.mkdirSync(iconsOut, {recursive: true})
+  for (const entry of fs.readdirSync(iconsSrcDir)) {
+    if (entry.endsWith('.ico') || entry.endsWith('.png')) {
+      fs.copyFileSync(path.join(iconsSrcDir, entry), path.join(iconsOut, entry))
+    }
+  }
 }
 
 fs.writeFileSync(
@@ -129,14 +193,15 @@ fs.writeFileSync(
       ? '   - bin\\gallery-dl.exe is bundled (photos, carousels, Pinterest, IG, TikTok).'
       : '   - gallery-dl.exe downloads automatically on first photo/carousel link.',
     '   - yt-dlp.exe downloads automatically on first video link.',
+    '   - icons\\ contains Cyber Minimal, 3D Obsidian, and Pixel Cyan .ico files.',
     '3. For private VK / Instagram / Boosty media:',
     '   - Place vk_cookies.txt (or cookies.txt) right next to js-dw.exe, OR',
     '   - Press Ctrl+S -> Cookies mode -> browser (Firefox recommended).',
-    '4. Hotkeys:',
+    '4. Hotkeys (work on both English QWERTY and Russian keyboard layout):',
     '   - Ctrl+N: Network, IP and Split-Tunneling check (RU/IR/CN warning, masked IPs)',
     '   - Ctrl+Q: Batch queue',
-    '   - Ctrl+S: Settings (folder, cookies, proxy, RU bypass, update engines, theme)',
-    '   - Ctrl+T: Switch theme (auto, light, dark, genshin, cyberpunk, rdr)',
+    '   - Ctrl+S: Settings (folder, cookies, proxy, RU bypass, icon/shortcut, update engines)',
+    '   - Ctrl+T: Switch theme (auto, light, dark, cyber, obsidian, pixel-cyan, genshin, cyberpunk, rdr)',
     '   - Ctrl+L: Switch language (RU / EN)',
     '',
   ].join('\r\n'),
@@ -145,7 +210,7 @@ fs.writeFileSync(
 
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(portableDir, 'LICENSE'))
 
-console.log('[4/4] Creating zip archive...')
+console.log('[5/5] Creating zip archive...')
 const zipPath = path.join(releaseDir, `${baseName}.zip`)
 await new Promise(r => setTimeout(r, 1500))
 try {
@@ -163,7 +228,16 @@ try {
 }
 
 const listing = execFileSync('tar.exe', ['-t', '-f', zipPath], {encoding: 'utf8'})
-for (const required of ['js-dw.exe', 'start.bat', 'bin/ffmpeg.exe', 'LICENSE', 'README-PORTABLE.txt']) {
+for (const required of [
+  'js-dw.exe',
+  'start.bat',
+  'bin/ffmpeg.exe',
+  'icons/cyber-minimal.ico',
+  'icons/obsidian-3d.ico',
+  'icons/pixel-cyan.ico',
+  'LICENSE',
+  'README-PORTABLE.txt',
+]) {
   if (!listing.includes(required)) {
     throw new Error(`Archive verification failed: missing ${required} in ${zipPath}`)
   }

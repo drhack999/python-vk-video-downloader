@@ -13,8 +13,8 @@ import {
   type SupportedBrowser,
 } from '../lib/cookies.js'
 import {shortenPath} from '../lib/format.js'
-import {updateEngines} from '../lib/gallerydl.js'
-import {findGalleryDl} from '../lib/gallerydl.js'
+import {updateEngines, findGalleryDl} from '../lib/gallerydl.js'
+import {createDesktopShortcut, ICON_IDS, themeForIcon, type IconId} from '../lib/shortcut.js'
 import {REPO_SHORT} from '../lib/version.js'
 import {findExistingYtDlp} from '../lib/ytdlp.js'
 import {THEME_MODES, type ThemeMode, useTheme} from '../theme.js'
@@ -22,7 +22,7 @@ import {FramedInput} from './framed-input.js'
 import {Panel} from './panel.js'
 import {TextInput} from './text-input.js'
 
-type SubView = 'menu' | 'outDir' | 'cookiesFile' | 'cookiesFileInput' | 'cookiesBrowser' | 'proxy' | 'theme'
+type SubView = 'menu' | 'outDir' | 'cookiesFile' | 'cookiesFileInput' | 'cookiesBrowser' | 'proxy' | 'theme' | 'iconStyle'
 
 function Indicator({isSelected}: IndicatorProps) {
   const theme = useTheme()
@@ -114,6 +114,7 @@ export function SettingsPanel({
     },
     {key: 'network', value: 'network', label: dict.settingNetwork},
     {key: 'updateEngines', value: 'updateEngines', label: updating ? dict.enginesUpdating : dict.settingUpdateEngines},
+    {key: 'iconStyle', value: 'iconStyle', label: `${dict.settingIconStyle}: ${dict.iconLabels[config.icon]}`},
     {key: 'theme', value: 'theme', label: `${dict.settingTheme}: ${dict.themes[config.theme]}`},
     {key: 'lang', value: 'lang', label: `${dict.settingLang}: ${config.lang.toUpperCase()}`},
     {key: 'back', value: 'back', label: dict.settingBack},
@@ -162,6 +163,8 @@ export function SettingsPanel({
       onOpenNetwork()
     } else if (item.value === 'updateEngines') {
       void runEngineUpdate()
+    } else if (item.value === 'iconStyle') {
+      setSub('iconStyle')
     } else if (item.value === 'theme') {
       setSub('theme')
     } else if (item.value === 'lang') {
@@ -337,6 +340,52 @@ export function SettingsPanel({
             }}
           />
         </Panel>
+      </Box>
+    )
+  }
+
+  if (sub === 'iconStyle') {
+    const items = [
+      ...ICON_IDS.map(id => ({
+        key: id,
+        value: `icon:${id}`,
+        label: `${id === config.icon ? `${theme.icons.ok} ` : '  '}${dict.iconLabels[id]}`,
+      })),
+      ...(process.platform === 'win32'
+        ? [{key: 'shortcut', value: '__shortcut__', label: `▸ ${dict.shortcutCreateBtn}`}]
+        : []),
+      {key: 'back', value: '__back__', label: dict.settingBack},
+    ]
+    return (
+      <Box flexDirection="column" alignItems="center">
+        <Panel title={dict.iconStyleTitle} width={panelW}>
+          <SelectInput
+            isFocused={isTTY}
+            indicatorComponent={Indicator}
+            itemComponent={Item}
+            items={items}
+            onSelect={item => {
+              setNote(undefined)
+              if (item.value === '__back__') {
+                setSub('menu')
+              } else if (item.value === '__shortcut__') {
+                void createDesktopShortcut(config.icon, appDir).then(res => {
+                  if (res.ok) setNote(dict.shortcutCreated(shortenPath(res.shortcutPath, os.homedir(), 44)))
+                  else setNote(dict.shortcutFailed(res.error))
+                })
+              } else if (item.value.startsWith('icon:')) {
+                const icon = item.value.slice('icon:'.length) as IconId
+                onUpdate({...config, icon, theme: themeForIcon(icon)})
+                setNote(dict.savedBadge)
+              }
+            }}
+          />
+        </Panel>
+        {note ? (
+          <Box marginTop={1}>
+            <Text color={theme.ok}>{`${theme.icons.ok} ${note}`}</Text>
+          </Box>
+        ) : null}
       </Box>
     )
   }

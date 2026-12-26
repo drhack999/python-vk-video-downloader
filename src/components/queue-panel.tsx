@@ -3,6 +3,7 @@ import {Box, Text, useInput} from 'ink'
 import type {Strings} from '../i18n.js'
 import {PRESET_MODES, type PresetMode} from '../lib/config.js'
 import {truncate} from '../lib/format.js'
+import {isHotkey} from '../lib/hotkeys.js'
 import {detectPlatform, extractUrls} from '../lib/platforms.js'
 import {useTheme} from '../theme.js'
 import {FramedInput} from './framed-input.js'
@@ -75,21 +76,21 @@ export function QueuePanel({
         onBack()
         return
       }
-      if (key.upArrow || input === 'k') {
+      if (key.upArrow || isHotkey(input, 'k')) {
         setSelected(s => Math.max(0, s - 1))
-      } else if (key.downArrow || input === 'j') {
+      } else if (key.downArrow || isHotkey(input, 'j')) {
         setSelected(s => Math.min(Math.max(0, items.length - 1), s + 1))
-      } else if (input === 'a' || input === 'A') {
+      } else if (isHotkey(input, 'a')) {
         setWarning(undefined)
         setInputMode(true)
-      } else if (input === 'd' || input === 'D' || key.delete || key.backspace) {
+      } else if (isHotkey(input, 'd') || key.delete || key.backspace) {
         if (items.length > 0) {
           onRemoveAt(safeSelected)
           setSelected(s => Math.max(0, Math.min(s, items.length - 2)))
         }
-      } else if (input === 'p' || input === 'P') {
+      } else if (isHotkey(input, 'p')) {
         onCyclePreset()
-      } else if (input === 'x' || input === 'X') {
+      } else if (isHotkey(input, 'x')) {
         onClear()
         setInputMode(true)
       } else if (key.return && items.length > 0) {

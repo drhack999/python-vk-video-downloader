@@ -1,11 +1,13 @@
 <div align="center">
 
+<img src="assets/icons/cyber-minimal.png" alt="JS DW icon" width="112" height="112" />
+
 # JS DW v3.0
 
 **Терминальный загрузчик видео, фото и каруселей для VK Video, YouTube, Rutube, Pinterest, Instagram, TikTok и 1800+ сайтов.**  
 Вставил ссылку. Проверил маршрут VPN. Забрал видео или всю карусель в оригинале.
 
-[![Release](https://img.shields.io/badge/release-v3.0.0-0ea5e9?style=flat-square)](https://github.com/drhack999/js-dw/releases)
+[![Release](https://img.shields.io/badge/release-v3.0.1-0ea5e9?style=flat-square)](https://github.com/drhack999/js-dw/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -24,7 +26,9 @@
 - **Проверка IP, страны и Split-Tunneling (`Ctrl+N`)**: два независимых контура (Global VPN и прямой RU) с проверкой доступности YouTube / Instagram / TikTok, предупреждением для `RU`, `IR`, `CN` и маскированием IP (`185.22.*.*`) для безопасных скриншотов.
 - **Умный обход прокси для RU-доменов (`Ctrl+S`)**: при включённом локальном прокси (например, `http://127.0.0.1:10808`) российские сайты автоматически идут напрямую на полной скорости, а YouTube, Instagram, TikTok, Pinterest и X идут через прокси.
 - **Фото, карусели и слайдшоу (`gallery-dl` + `yt-dlp`)**: умный роутер по URL для Instagram (`/p/`, `/reel/`, `/stories/`), TikTok (`/photo/` + встроенный JSON-парсер в качестве фоллбэка), Pinterest (`pin.it`, `pinterest.*`, пины и доски) и фотоальбомов VK.
-- **Темы оформления от Антона**: помимо `auto`, `light` и `dark` добавлены и сохранены скины **Genshin Impact**, **Cyberpunk 2077** и **Red Dead Redemption** (`Ctrl+T` или выбор в `Ctrl+S`).
+- **Темы оформления от Антона и 3 стиля под иконки**: помимо `auto`, `light` и `dark` доступны `cyber`, `obsidian`, `pixel-cyan` (под иконки `Cyber Minimal`, `3D Obsidian`, `Pixel Cyan` с переключателем и созданием ярлыка на Рабочем столе в `Ctrl+S`), а также скины Антона **Genshin Impact**, **Cyberpunk 2077** и **Red Dead Redemption** (`Ctrl+T` или выбор в `Ctrl+S`).
+- **Живой прогресс в панели задач Windows (`OSC 9;4`)**: индикатор загрузки прямо на иконке терминала (строго только в TTY), включая состояние ошибки и автоочистку при выходе.
+- **Instagram без cookies + русская раскладка**: автоматический публичный GraphQL-фоллбэк (`PolarisLoggedOut`) для постов и каруселей, очистка трекинг-параметров (`?img_index=...&stkn=...`) и полная поддержка горячих клавиш на раскладке `ЙЦУКЕН`.
 - **Обновление движков в один клик**: пункт «Обновить движки (`yt-dlp` / `gallery-dl`)» прямо в настройках (`Ctrl+S`).
 
 ---
@@ -42,6 +46,9 @@
 
 ### Пакетная очередь (видео + фото + RU и Global)
 ![Экран очереди и прогресса](docs/screenshots/queue.png)
+
+### Иконки (`Cyber Minimal`, `3D Obsidian`, `Pixel Cyan`)
+![Иконки JS DW](docs/final_icons.png)
 
 ### Светлая тема и тематические скины
 ![Светлая тема](docs/screenshots/light.png)
@@ -101,7 +108,7 @@
 
 ### Вариант 1: Готовый релиз для Windows (без Node.js и PATH)
 
-1. Скачайте **`js-dw-v3.0.0-win-x64.zip`** (портативный комплект с `js-dw.exe`, `start.bat`, `bin/ffmpeg.exe` и `bin/gallery-dl.exe`) или отдельный **`js-dw-v3.0.0-win-x64.exe`** со страницы [GitHub Releases](https://github.com/drhack999/js-dw/releases/tag/v3.0.0).
+1. Скачайте **`js-dw-v3.0.1-win-x64.zip`** (портативный комплект с `js-dw.exe`, `start.bat`, `bin/ffmpeg.exe`, `bin/gallery-dl.exe` и `icons/`) или отдельный **`js-dw-v3.0.1-win-x64.exe`** со страницы [GitHub Releases](https://github.com/drhack999/js-dw/releases/tag/v3.0.1).
 2. Распакуйте в любую папку и запустите `start.bat` (или `js-dw.exe` в Windows Terminal).
 
 При первом обращении к видео `yt-dlp.exe` автоматически загрузится в `%USERPROFILE%\.js-dw\bin`.
@@ -145,7 +152,7 @@ jsdw --playlist https://...               # раскрыть плейлист в
 | `--no-ru-bypass` | Пускать RU-домены через указанный прокси |
 | `--preset <road\|best\|audio>` | Быстрый запуск без меню выбора |
 | `--playlist` | Раскрыть плейлист в очередь |
-| `--theme <mode>` | `auto`, `light`, `dark`, `genshin`, `cyberpunk`, `rdr` |
+| `--theme <mode>` | `auto`, `light`, `dark`, `cyber`, `obsidian`, `pixel-cyan`, `genshin`, `cyberpunk`, `rdr` |
 | `--lang <ru\|en>` | Язык интерфейса |
 | `-h, --help` | Справка и ссылка на репозиторий |
 | `-v, --version` | Версия и адрес `github.com/drhack999/js-dw` |
@@ -158,8 +165,9 @@ jsdw --playlist https://...               # раскрыть плейлист в
 - `Ctrl+N` - экран «Сеть, IP и Split-Tunneling» (`r` обновить, `v` показать/скрыть IP, `s` настройки)
 - `Ctrl+Q` - пакетная очередь
 - `Ctrl+S` - настройки (папка, cookies, браузер, прокси, обход RU, обновление движков, тема, язык)
-- `Ctrl+T` - переключить тему (`auto` / `light` / `dark` / `genshin` / `cyberpunk` / `rdr`)
+- `Ctrl+T` - переключить тему (`auto` / `light` / `dark` / `cyber` / `obsidian` / `pixel-cyan` / `genshin` / `cyberpunk` / `rdr`)
 - `Ctrl+L` - переключить язык (`RU` / `EN`)
+- Все горячие клавиши (`r`/`к`, `v`/`м`, `a`/`ф`, `d`/`в`, `p`/`з`, `x`/`ч`, `Ctrl+...`) работают и на русской раскладке `ЙЦУКЕН`!
 - `Esc` - назад / отмена загрузки
 - `Ctrl+C` - выход
 
@@ -190,7 +198,7 @@ jsdw --playlist https://...               # раскрыть плейлист в
 npm run typecheck    # проверка типов TypeScript
 npm test             # запуск модульных тестов
 npm run build        # сборка dist/cli.js (tsup)
-npm run build:sea    # сборка js-dw-v3.0.0-win-x64.exe и .zip в release/
+npm run build:sea    # сборка js-dw-v3.0.1-win-x64.exe и .zip в release/
 ```
 
 ---

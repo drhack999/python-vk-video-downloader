@@ -65,6 +65,17 @@ export function translateYtDlpError(rawMessage: string, dict: Strings): string {
   }
 
   if (
+    lower.includes('instagram') &&
+    (lower.includes('401') || lower.includes('unauthorized') || lower.includes('login required') || lower.includes('private'))
+  ) {
+    return dict.errors.instagramAuth
+  }
+
+  if (lower.includes('401 unauthorized') || lower.includes('http error 401')) {
+    return dict.errors.vkAuth
+  }
+
+  if (
     lower.includes('only available for registered users') ||
     lower.includes('video is private') ||
     lower.includes('this video is private') ||

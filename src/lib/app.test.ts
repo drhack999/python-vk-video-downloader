@@ -8,6 +8,8 @@ import {isThemeMode, nextThemeMode, THEME_MODES, themeFor} from '../theme.js'
 import {parseArgs} from './args.js'
 import {findAutoCookiesFile, resolveCookies, validateCookiesFile} from './cookies.js'
 import {translateYtDlpError} from './errors.js'
+import {isHotkey, normalizeHotkey} from './hotkeys.js'
+import {extractInstagramShortcode, parseInstagramGraphQlSlides, shortcodeToMediaId} from './instagram-fallback.js'
 import {
   classifyRouting,
   isRestrictedCountry,
@@ -19,7 +21,9 @@ import {
   shouldBypassProxyForUrl,
 } from './network.js'
 import {detectPlatform, extractUrls, isProbablyUrl, looksLikePlaylist} from './platforms.js'
-import {buildGalleryChoices, extractSafeFolderSlug, routeUrl} from './router.js'
+import {buildGalleryChoices, cleanMediaUrl, extractSafeFolderSlug, routeUrl} from './router.js'
+import {isIconId, themeForIcon} from './shortcut.js'
+import {formatOsc94} from './taskbar.js'
 import {extractTikTokSlidesFromHtml} from './tiktok-photo.js'
 import {isNewerVersion} from './update.js'
 import {buildChoices, buildPresetChoice, buildPresets} from './ytdlp.js'
@@ -297,18 +301,121 @@ test('builds road, best, audio presets and manual choices with sizes', () => {
   assert.match(choices[2]!.label, /audio only/)
 })
 
-test('cycles all six theme modes including Anton skins', () => {
-  assert.deepEqual([...THEME_MODES], ['auto', 'light', 'dark', 'genshin', 'cyberpunk', 'rdr'])
+test('cycles all nine theme modes including icon themes and Anton skins', () => {
+  assert.deepEqual(
+    [...THEME_MODES],
+    ['auto', 'light', 'dark', 'cyber', 'obsidian', 'pixel-cyan', 'genshin', 'cyberpunk', 'rdr'],
+  )
+  assert.equal(isThemeMode('cyber'), true)
+  assert.equal(isThemeMode('obsidian'), true)
+  assert.equal(isThemeMode('pixel-cyan'), true)
   assert.equal(isThemeMode('genshin'), true)
   assert.equal(isThemeMode('cyberpunk'), true)
   assert.equal(isThemeMode('rdr'), true)
   assert.equal(nextThemeMode('auto'), 'light')
   assert.equal(nextThemeMode('light'), 'dark')
-  assert.equal(nextThemeMode('dark'), 'genshin')
+  assert.equal(nextThemeMode('dark'), 'cyber')
+  assert.equal(nextThemeMode('cyber'), 'obsidian')
+  assert.equal(nextThemeMode('obsidian'), 'pixel-cyan')
+  assert.equal(nextThemeMode('pixel-cyan'), 'genshin')
   assert.equal(nextThemeMode('genshin'), 'cyberpunk')
   assert.equal(nextThemeMode('cyberpunk'), 'rdr')
   assert.equal(nextThemeMode('rdr'), 'auto')
   assert.equal(themeFor('dark').background, '#18181b')
   assert.equal(themeFor('light').background, '#ffffff')
+  assert.equal(themeFor('cyber').background, '#0b0d12')
+  assert.equal(themeFor('obsidian').background, '#0d0e12')
+  assert.equal(themeFor('pixel-cyan').background, '#06080b')
   assert.equal(themeFor('cyberpunk').background, '#0b0c15')
+
+  assert.equal(isIconId('cyber-minimal'), true)
+  assert.equal(isIconId('obsidian-3d'), true)
+  assert.equal(isIconId('pixel-cyan'), true)
+  assert.equal(themeForIcon('cyber-minimal'), 'cyber')
+  assert.equal(themeForIcon('obsidian-3d'), 'obsidian')
+  assert.equal(themeForIcon('pixel-cyan'), 'pixel-cyan')
+
+  assert.equal(formatOsc94(1, 42.6), '\x1b]9;4;1;43\x07')
+  assert.equal(formatOsc94(1, 150), '\x1b]9;4;1;100\x07')
+  assert.equal(formatOsc94(2, 100), '\x1b]9;4;2;100\x07')
+  assert.equal(formatOsc94(0, 0), '\x1b]9;4;0;0\x07')
+})
+
+test('normalizes Russian ЙЦУКЕН hotkeys to QWERTY', () => {
+  const pairs: Array<[string, string]> = [
+    ['м', 'v'],
+    ['М', 'v'],
+    ['к', 'r'],
+    ['ф', 'a'],
+    ['в', 'd'],
+    ['з', 'p'],
+    ['й', 'q'],
+    ['ы', 's'],
+    ['т', 'n'],
+    ['е', 't'],
+    ['д', 'l'],
+    ['у', 'e'],
+    ['с', 'c'],
+    ['ч', 'x'],
+    ['л', 'k'],
+    ['о', 'j'],
+    ['v', 'v'],
+    ['R', 'r'],
+  ]
+  for (const [input, expected] of pairs) {
+    assert.equal(normalizeHotkey(input), expected, `${input} -> ${expected}`)
+    assert.equal(isHotkey(input, expected), true)
+  }
+})
+
+test('cleans Instagram tracking params, parses PolarisLoggedOut slides, and translates 401', () => {
+  assert.equal(
+    cleanMediaUrl('https://www.instagram.com/p/DcT54VgCNG0/?img_index=1&stkn=ZWVsbjdtMzNsdjJ2'),
+    'https://www.instagram.com/p/DcT54VgCNG0/',
+  )
+  assert.equal(extractInstagramShortcode('https://www.instagram.com/p/DcT54VgCNG0/?img_index=1'), 'DcT54VgCNG0')
+  assert.equal(shortcodeToMediaId('DcT54VgCNG0'), '3968770256671396276')
+
+  const slides = parseInstagramGraphQlSlides({
+    data: {
+      xig_polaris_media: {
+        if_not_gated_logged_out: {
+          carousel_media: [
+            {code: 'S1', image_versions2: {candidates: [{url: 'https://cdn.example.com/1.jpg', width: 1080, height: 1350}]}},
+            {code: 'S2', video_versions: [{url: 'https://cdn.example.com/2.mp4', width: 720, height: 1280}]},
+          ],
+        },
+      },
+    },
+  })
+  assert.equal(slides.length, 2)
+  assert.equal(slides[0]!.ext, 'jpg')
+  assert.equal(slides[1]!.isVideo, true)
+  assert.equal(slides[1]!.ext, 'mp4')
+
+  const photosOnly = parseInstagramGraphQlSlides(
+    {
+      data: {
+        xig_polaris_media: {
+          if_not_gated_logged_out: {
+            carousel_media: [
+              {code: 'S1', display_uri: 'https://cdn.example.com/1.jpg'},
+              {code: 'S2', video_versions: [{url: 'https://cdn.example.com/2.mp4'}]},
+            ],
+          },
+        },
+      },
+    },
+    false,
+  )
+  assert.equal(photosOnly.length, 1)
+
+  assert.match(
+    translateYtDlpError("[instagram][error] HttpError: '401 Unauthorized' for 'https://www.instagram.com/api/v1/media/1/info/'", t('ru')),
+    /Instagram требует вход.*Ctrl\+S/,
+  )
+  assert.match(
+    translateYtDlpError("Instagram 401 Unauthorized: login required", t('en')),
+    /Instagram requires login.*Ctrl\+S/,
+  )
 })

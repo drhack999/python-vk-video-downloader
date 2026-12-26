@@ -163,10 +163,32 @@ export function buildGalleryChoices(route: MediaRoute, dict: Strings): GalleryCh
   return choices
 }
 
-export function extractSafeFolderSlug(url: string): string {
-  const platform = detectPlatform(url)
+export function cleanMediaUrl(url: string): string {
   try {
-    const u = new URL(url)
+    const u = new URL(url.trim())
+    const host = u.hostname.toLowerCase()
+    if (host.includes('instagram.com') || host.includes('instagr.am')) {
+      const m = /^\/(p|reel|reels|tv|share)\/([A-Za-z0-9_-]+)/.exec(u.pathname)
+      if (m?.[1] && m[2]) {
+        return `https://www.instagram.com/${m[1]}/${m[2]}/`
+      }
+      // Strip tracking params on stories/profiles too
+      for (const param of ['img_index', 'stkn', 'igsh', 'igshid', 'utm_source', 'utm_medium', 'utm_campaign']) {
+        u.searchParams.delete(param)
+      }
+      return u.toString()
+    }
+    return url.trim()
+  } catch {
+    return url.trim()
+  }
+}
+
+export function extractSafeFolderSlug(url: string): string {
+  const cleaned = cleanMediaUrl(url)
+  const platform = detectPlatform(cleaned)
+  try {
+    const u = new URL(cleaned)
     const parts = u.pathname.split('/').filter(Boolean)
     const tail = parts.at(-1) ?? parts.at(-2) ?? String(Date.now())
     const clean = tail.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)

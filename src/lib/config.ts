@@ -4,6 +4,7 @@ import path from 'node:path'
 import {isLang, type Lang} from '../i18n.js'
 import {isThemeMode, type ThemeMode} from '../theme.js'
 import {isCookiesMode, isSupportedBrowser, type CookiesMode, type SupportedBrowser} from './cookies.js'
+import {isIconId, type IconId} from './shortcut.js'
 
 export const PRESET_MODES = ['road', 'best', 'audio'] as const
 export type PresetMode = (typeof PRESET_MODES)[number]
@@ -20,6 +21,7 @@ export type AppConfig = {
   proxy?: string
   bypassRuProxy: boolean
   theme: ThemeMode
+  icon: IconId
   lang: Lang
   queuePreset: PresetMode
 }
@@ -41,7 +43,8 @@ export function defaultConfig(): AppConfig {
     outDir: defaultOutDir(),
     cookiesMode: 'auto',
     bypassRuProxy: true,
-    theme: 'auto',
+    theme: 'cyber',
+    icon: 'cyber-minimal',
     lang: 'ru',
     queuePreset: 'road',
   }
@@ -60,6 +63,7 @@ export function loadConfig(): AppConfig {
       proxy: typeof raw.proxy === 'string' && raw.proxy.trim() ? raw.proxy.trim() : undefined,
       bypassRuProxy: typeof raw.bypassRuProxy === 'boolean' ? raw.bypassRuProxy : base.bypassRuProxy,
       theme: isThemeMode(raw.theme) ? raw.theme : base.theme,
+      icon: isIconId(raw.icon) ? raw.icon : base.icon,
       lang: isLang(raw.lang) ? raw.lang : base.lang,
       queuePreset: isPresetMode(raw.queuePreset) ? raw.queuePreset : base.queuePreset,
     }

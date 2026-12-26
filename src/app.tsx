@@ -23,9 +23,12 @@ import {translateYtDlpError} from './lib/errors.js'
 import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, truncate, wrapText} from './lib/format.js'
 import {downloadWithGalleryDl, ensureGalleryDl} from './lib/gallerydl.js'
 import {addToHistory, loadHistory} from './lib/history.js'
+import {normalizeHotkey} from './lib/hotkeys.js'
+import {downloadInstagramPublicFallback} from './lib/instagram-fallback.js'
 import {diagnoseNetwork, type NetworkReport} from './lib/network.js'
 import {detectPlatform, extractUrls, isProbablyUrl, looksLikePlaylist, type Platform} from './lib/platforms.js'
-import {buildGalleryChoices, isNoVideoError, routeUrl, type GalleryChoice, type MediaRoute} from './lib/router.js'
+import {buildGalleryChoices, cleanMediaUrl, isNoVideoError, routeUrl, type GalleryChoice, type MediaRoute} from './lib/router.js'
+import {clearTaskbarProgress, setTaskbarError, setTaskbarIndeterminate, setTaskbarProgress} from './lib/taskbar.js'
 import {downloadTikTokSlideshowFallback} from './lib/tiktok-photo.js'
 import {checkForUpdates, type UpdateInfo} from './lib/update.js'
 import {useMouseClick} from './lib/use-mouse-click.js'
@@ -323,6 +326,33 @@ function AppContent({
     }
   }, [initialUrls.length])
 
+  // Mirror active download progress onto Windows Terminal taskbar icon (OSC 9;4, TTY only)
+  useEffect(() => {
+    if (phase.name === 'downloading') {
+      if (phase.processing) setTaskbarProgress(100)
+      else if (phase.progress?.totalBytes) {
+        setTaskbarProgress((phase.progress.downloadedBytes / phase.progress.totalBytes) * 100)
+      } else {
+        setTaskbarIndeterminate()
+      }
+      return
+    }
+    if (phase.name === 'gallery-downloading') {
+      setTaskbarIndeterminate()
+      return
+    }
+    if (phase.name === 'batch-downloading') {
+      const part = phase.progress?.totalBytes ? phase.progress.downloadedBytes / phase.progress.totalBytes : 0
+      setTaskbarProgress(((phase.currentIndex + part) / Math.max(1, phase.total)) * 100)
+      return
+    }
+    if (phase.name === 'error' || (phase.name === 'batch-done' && phase.failed.length > 0)) {
+      setTaskbarError()
+      return
+    }
+    clearTaskbarProgress()
+  }, [phase])
+
   const getFfmpeg = useCallback(async () => {
     if (ffmpegCheckedRef.current) return ffmpegRef.current
     const found = await findFfmpeg()
@@ -477,6 +507,40 @@ function AppContent({
         setPhase({name: 'done', filepath: result.folder, count: result.files.length})
       } catch (err) {
         if (controller.signal.aborted) return
+        // Built-in public Instagram GraphQL fallback when gallery-dl gets 401 without IG cookies
+        if (route.platform.key === 'instagram') {
+          setPhase({
+            name: 'gallery-downloading',
+            label: choice.label,
+            count: 0,
+            status: 'gallery-dl -> public Instagram fallback...',
+          })
+          try {
+            const fb = await downloadInstagramPublicFallback(
+              {
+                url: cleanMediaUrl(targetUrl),
+                outDir: dirRes.resolved,
+                proxy: config.proxy,
+                bypassRuProxy: config.bypassRuProxy,
+                includeVideos: choice.mode !== 'gallery-all',
+              },
+              {
+                onProgress: count =>
+                  setPhase({name: 'gallery-downloading', label: choice.label, count}),
+              },
+              controller.signal,
+            )
+            onOutcome({filepaths: fb.files})
+            setHistory(addToHistory(cleanMediaUrl(targetUrl)))
+            setPhase({name: 'done', filepath: fb.folder, count: fb.files.length})
+            return
+          } catch (fbErr) {
+            if (controller.signal.aborted) return
+            const msg = fbErr instanceof Error ? fbErr.message : String(fbErr)
+            setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
+            return
+          }
+        }
         // Built-in TikTok slideshow JSON fallback when gallery-dl fails
         if (route.platform.key === 'tiktok') {
           setPhase({
@@ -576,7 +640,8 @@ function AppContent({
   )
 
   const startProbe = useCallback(
-    async (targetUrl: string, skipPlaylistPrompt = false, autoPreset?: PresetMode) => {
+    async (rawUrl: string, skipPlaylistPrompt = false, autoPreset?: PresetMode) => {
+      const targetUrl = cleanMediaUrl(rawUrl)
       const route = routeUrl(targetUrl)
       setUrl(targetUrl)
       setPlatform(route.platform)
@@ -729,7 +794,20 @@ function AppContent({
               )
               saved.push(gRes.folder)
             } catch (gErr) {
-              if (route.platform.key === 'tiktok') {
+              if (route.platform.key === 'instagram') {
+                const fb = await downloadInstagramPublicFallback(
+                  {
+                    url: cleanMediaUrl(entry.url),
+                    outDir: dirRes.resolved,
+                    proxy: config.proxy,
+                    bypassRuProxy: config.bypassRuProxy,
+                    includeVideos: true,
+                  },
+                  undefined,
+                  controller.signal,
+                )
+                saved.push(fb.folder)
+              } else if (route.platform.key === 'tiktok') {
                 const fb = await downloadTikTokSlideshowFallback(
                   {
                     url: entry.url,
@@ -854,23 +932,24 @@ function AppContent({
 
   useInput(
     (input, key) => {
-      if (key.ctrl && input === 't') {
+      const k = normalizeHotkey(input)
+      if (key.ctrl && k === 't') {
         cycleTheme()
         return
       }
-      if (key.ctrl && input === 'l') {
+      if (key.ctrl && k === 'l') {
         cycleLang()
         return
       }
-      if (key.ctrl && input === 'n' && (phase.name === 'input' || phase.name === 'error' || phase.name === 'queue')) {
+      if (key.ctrl && k === 'n' && (phase.name === 'input' || phase.name === 'error' || phase.name === 'queue')) {
         openNetwork()
         return
       }
-      if (key.ctrl && input === 's' && (phase.name === 'input' || phase.name === 'error' || phase.name === 'queue')) {
+      if (key.ctrl && k === 's' && (phase.name === 'input' || phase.name === 'error' || phase.name === 'queue')) {
         openSettings()
         return
       }
-      if (key.ctrl && input === 'q' && phase.name === 'input') {
+      if (key.ctrl && k === 'q' && phase.name === 'input') {
         openQueue()
         return
       }
@@ -913,13 +992,14 @@ function AppContent({
       return
     }
     if (urls.length > 1) {
-      addUrlsToQueue(urls)
+      const cleaned = urls.map(cleanMediaUrl)
+      addUrlsToQueue(cleaned)
       setUrlInput('')
       setQueueInputMode(false)
       setPhase({name: 'queue'})
       return
     }
-    void startProbe(urls[0]!)
+    void startProbe(cleanMediaUrl(urls[0]!))
   }
 
   const clipboardOffered = clipboardUrls.length > 0 && urlInput === ''

@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react'
 import {Text, useInput} from 'ink'
+import {normalizeHotkey} from '../lib/hotkeys.js'
 import {stripMouseReports} from '../lib/use-mouse-click.js'
 import {useTheme} from '../theme.js'
 
@@ -129,11 +130,12 @@ export function TextInput({
       }
 
       if (key.ctrl) {
-        if (input === 'a') return place(0)
-        if (input === 'e') return place(value.length)
-        if (input === 'u') return removeRange(0, selection ? selection[1] : cursor)
-        if (input === 'k') return removeRange(selection ? selection[0] : cursor, value.length)
-        if (input === 'w') {
+        const k = normalizeHotkey(input)
+        if (k === 'a') return place(0)
+        if (k === 'e') return place(value.length)
+        if (k === 'u') return removeRange(0, selection ? selection[1] : cursor)
+        if (k === 'k') return removeRange(selection ? selection[0] : cursor, value.length)
+        if (k === 'w') {
           const end = selection ? selection[1] : cursor
           return removeRange(wordLeft(value, selection ? selection[0] : cursor), end)
         }

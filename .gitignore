@@ -8,6 +8,8 @@ cookies.txt
 !.env.example
 
 # Dependencies and build outputs
+# Build intermediates and icon generation drafts
+assets/variants/
 node_modules/
 dist/
 bin/

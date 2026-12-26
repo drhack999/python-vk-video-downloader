@@ -1,6 +1,6 @@
 {
   "name": "js-dw",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Modern terminal media downloader (JS DW) for VK Video, YouTube, Rutube, Pinterest, Instagram, TikTok & 1800+ sites with photo carousels via gallery-dl, cookies support, Split-Tunneling IP check, and road-ready 720p H.264 presets.",
   "type": "module",
   "bin": {
@@ -58,6 +58,8 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "esbuild": "^0.25.0",
+    "postject": "^1.0.0-alpha.6",
+    "rcedit": "^5.0.2",
     "tsup": "^8.5.1",
     "tsx": "^4.21.0",
     "typescript": "^5.9.0"

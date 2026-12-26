@@ -40,7 +40,7 @@ const HELP = `
     --no-ru-bypass                   send RU domains through proxy as well
     --preset <road|best|audio>       skip picker and download using preset
     --playlist                       expand playlist URL into batch queue
-    --theme <mode>                   auto, light, dark, genshin, cyberpunk, rdr
+    --theme <mode>                   auto, light, dark, cyber, obsidian, pixel-cyan, genshin, cyberpunk, rdr
     --lang <ru|en>                   UI language for this run
     -h, --help                       show this help
     -v, --version                    show version

@@ -85,6 +85,12 @@ export type Strings = {
   settingBypassRu: string
   settingNetwork: string
   settingUpdateEngines: string
+  settingIconStyle: string
+  iconStyleTitle: string
+  iconLabels: Record<'cyber-minimal' | 'obsidian-3d' | 'pixel-cyan', string>
+  shortcutCreateBtn: string
+  shortcutCreated: (p: string) => string
+  shortcutFailed: (err: string) => string
   settingTheme: string
   settingLang: string
   settingBack: string
@@ -170,6 +176,7 @@ export type Strings = {
     revealIp: string
   }
   errors: {
+    instagramAuth: string
     vkAuth: string
     browserLocked: string
     badCookiesFile: string
@@ -260,6 +267,16 @@ const ru: Strings = {
   settingBypassRu: 'RU-сайты всегда напрямую',
   settingNetwork: 'Сеть, IP и Split-Tunneling (^n)',
   settingUpdateEngines: 'Обновить движки (yt-dlp / gallery-dl)',
+  settingIconStyle: 'Иконка ярлыка и стиль',
+  iconStyleTitle: 'Иконка ярлыка и стиль',
+  iconLabels: {
+    'cyber-minimal': 'Cyber Minimal (графит + cyan)',
+    'obsidian-3d': '3D Obsidian (холодный обсидиан)',
+    'pixel-cyan': 'Pixel Cyan (чёрный + неон)',
+  },
+  shortcutCreateBtn: 'Создать / обновить ярлык на Рабочем столе',
+  shortcutCreated: p => `ярлык обновлён: ${p}`,
+  shortcutFailed: err => `ошибка ярлыка: ${err}`,
   settingTheme: 'Тема',
   settingLang: 'Язык',
   settingBack: '<- Назад',
@@ -268,6 +285,9 @@ const ru: Strings = {
     auto: 'Авто (терминал)',
     light: 'Светлая',
     dark: 'Тёмная',
+    cyber: 'Cyber Minimal',
+    obsidian: '3D Obsidian',
+    'pixel-cyan': 'Pixel Cyan',
     genshin: 'Genshin Impact',
     cyberpunk: 'Cyberpunk 2077',
     rdr: 'Red Dead Redemption',
@@ -352,6 +372,8 @@ const ru: Strings = {
     revealIp: 'показать IP',
   },
   errors: {
+    instagramAuth:
+      'Instagram требует вход: выберите браузер или файл cookies в Ctrl+S (лучше доп. аккаунт).',
     vkAuth:
       'Нет доступа или протухли cookies. Обновите vk_cookies.txt рядом с программой или включите cookies из браузера (^s). Для приватных постов IG/Boosty cookies обязательны.',
     browserLocked:
@@ -453,6 +475,16 @@ const en: Strings = {
   settingBypassRu: 'Bypass proxy for RU sites',
   settingNetwork: 'Network, IP & Split-Tunneling (^n)',
   settingUpdateEngines: 'Update engines (yt-dlp / gallery-dl)',
+  settingIconStyle: 'Shortcut icon & style',
+  iconStyleTitle: 'Shortcut icon & style',
+  iconLabels: {
+    'cyber-minimal': 'Cyber Minimal (graphite + cyan)',
+    'obsidian-3d': '3D Obsidian (cool obsidian)',
+    'pixel-cyan': 'Pixel Cyan (black + neon)',
+  },
+  shortcutCreateBtn: 'Create / update Desktop shortcut',
+  shortcutCreated: p => `shortcut updated: ${p}`,
+  shortcutFailed: err => `shortcut error: ${err}`,
   settingTheme: 'Theme',
   settingLang: 'Language',
   settingBack: '<- Back',
@@ -461,6 +493,9 @@ const en: Strings = {
     auto: 'Auto (terminal)',
     light: 'Light',
     dark: 'Dark',
+    cyber: 'Cyber Minimal',
+    obsidian: '3D Obsidian',
+    'pixel-cyan': 'Pixel Cyan',
     genshin: 'Genshin Impact',
     cyberpunk: 'Cyberpunk 2077',
     rdr: 'Red Dead Redemption',
@@ -545,6 +580,8 @@ const en: Strings = {
     revealIp: 'reveal IP',
   },
   errors: {
+    instagramAuth:
+      'Instagram requires login: pick a browser or cookies file in Ctrl+S (burner account recommended).',
     vkAuth:
       'Access denied or cookies expired. Refresh vk_cookies.txt next to the app or enable browser cookies (^s). Private IG/Boosty posts require cookies.',
     browserLocked:

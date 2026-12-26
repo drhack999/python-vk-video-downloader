@@ -4,6 +4,7 @@ import Spinner from 'ink-spinner'
 import type {Strings} from '../i18n.js'
 import type {AppConfig} from '../lib/config.js'
 import {truncate, wrapText} from '../lib/format.js'
+import {isHotkey} from '../lib/hotkeys.js'
 import {maskIp, type IpProbe, type NetworkReport} from '../lib/network.js'
 import {useTheme} from '../theme.js'
 import {Panel} from './panel.js'
@@ -169,11 +170,11 @@ export function NetworkPanel({
     (input, key) => {
       if (key.escape || key.return) {
         onBack()
-      } else if (input === 'r' || input === 'R') {
+      } else if (isHotkey(input, 'r')) {
         onRefresh()
-      } else if (input === 'v' || input === 'V') {
+      } else if (isHotkey(input, 'v')) {
         setRevealIp(prev => !prev)
-      } else if (input === 's' || input === 'S') {
+      } else if (isHotkey(input, 's')) {
         onOpenSettings()
       }
     },
