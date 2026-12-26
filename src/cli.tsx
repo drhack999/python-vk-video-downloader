@@ -1,5 +1,4 @@
 import React from 'react'
-import {createRequire} from 'node:module'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {render} from 'ink'
@@ -7,14 +6,7 @@ import {App, type Outcome} from './app.js'
 import {parseArgs} from './lib/args.js'
 import {captureFrames} from './lib/click-map.js'
 import {loadConfig} from './lib/config.js'
-
-const VERSION: string = (() => {
-  try {
-    return createRequire(import.meta.url)('../package.json').version as string
-  } catch {
-    return '2.0.0'
-  }
-})()
+import {APP_NAME, REPO_SHORT, VERSION} from './lib/version.js'
 
 const APP_DIR = (() => {
   try {
@@ -25,38 +17,43 @@ const APP_DIR = (() => {
 })()
 
 const HELP = `
-  vk-video-downloader v${VERSION} - VK, YouTube & 1800+ sites in your terminal.
+  ${APP_NAME} v${VERSION} - video, photo & carousel downloader for your terminal.
+  ${REPO_SHORT}
 
   Usage
+    $ jsdw [url ...]
+    $ js-dw [url ...]
     $ dw [url ...]
-    $ vkdw [url ...]
 
   Examples
-    $ dw                                    (interactive TUI)
-    $ dw https://vkvideo.ru/video-...       (straight to presets / format picker)
-    $ dw --preset road https://youtu.be/... (720p H.264 MP4 for mobile)
-    $ dw url1 url2 url3                     (open batch queue)
+    $ jsdw                                    (interactive TUI)
+    $ jsdw https://vkvideo.ru/video-...       (straight to presets / format picker)
+    $ jsdw https://pin.it/...                 (Pinterest pin / board via gallery-dl)
+    $ jsdw --preset road https://youtu.be/... (720p H.264 MP4 for mobile)
+    $ jsdw url1 url2 url3                     (open batch queue)
 
   Options
     -o, --output <dir>               output folder (default: ~/Downloads)
     --cookies <path>                 path to Netscape cookies.txt
     --cookies-from-browser <name>    firefox, chrome, edge, yandex, brave, opera, safari
     --proxy <url>                    HTTP/SOCKS5 proxy (e.g. http://127.0.0.1:10808)
+    --no-ru-bypass                   send RU domains through proxy as well
     --preset <road|best|audio>       skip picker and download using preset
     --playlist                       expand playlist URL into batch queue
-    --theme <auto|light|dark>        terminal theme for this run
+    --theme <mode>                   auto, light, dark, genshin, cyberpunk, rdr
     --lang <ru|en>                   UI language for this run
     -h, --help                       show this help
     -v, --version                    show version
 
+  Shortcuts inside TUI: Ctrl+N (Network/IP check), Ctrl+S (Settings), Ctrl+Q (Queue), Ctrl+T (Theme), Ctrl+L (RU/EN).
   Auto-detects vk_cookies.txt or cookies.txt next to the app or in the current folder.
-  Based on yoinks (MIT License, Pablo Stanley) and powered by yt-dlp + ffmpeg.
+  Based on yoinks (MIT License, Pablo Stanley). Powered by yt-dlp, gallery-dl & ffmpeg.
 `
 
 const args = parseArgs(process.argv.slice(2))
 
 if (args.error) {
-  console.error(`dw: ${args.error}\nTry "dw --help" for usage.`)
+  console.error(`js-dw: ${args.error}\nTry "jsdw --help" for usage.`)
   process.exit(1)
 }
 
@@ -66,7 +63,7 @@ if (args.help) {
 }
 
 if (args.version) {
-  console.log(VERSION)
+  console.log(`${APP_NAME} v${VERSION} (${REPO_SHORT})`)
   process.exit(0)
 }
 
@@ -81,6 +78,7 @@ if (args.cookiesBrowser) {
   config.cookiesBrowser = args.cookiesBrowser
 }
 if (args.proxy) config.proxy = args.proxy
+if (args.noRuBypass) config.bypassRuProxy = false
 if (args.themeMode) config.theme = args.themeMode
 if (args.lang) config.lang = args.lang
 if (args.preset) config.queuePreset = args.preset

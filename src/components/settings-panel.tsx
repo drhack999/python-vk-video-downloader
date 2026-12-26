@@ -13,6 +13,10 @@ import {
   type SupportedBrowser,
 } from '../lib/cookies.js'
 import {shortenPath} from '../lib/format.js'
+import {updateEngines} from '../lib/gallerydl.js'
+import {findGalleryDl} from '../lib/gallerydl.js'
+import {REPO_SHORT} from '../lib/version.js'
+import {findExistingYtDlp} from '../lib/ytdlp.js'
 import {THEME_MODES, type ThemeMode, useTheme} from '../theme.js'
 import {FramedInput} from './framed-input.js'
 import {Panel} from './panel.js'
@@ -45,6 +49,7 @@ export function SettingsPanel({
   dict,
   width,
   onUpdate,
+  onOpenNetwork,
   onClose,
 }: {
   config: AppConfig
@@ -53,6 +58,7 @@ export function SettingsPanel({
   dict: Strings
   width: number
   onUpdate: (next: AppConfig) => void
+  onOpenNetwork: () => void
   onClose: () => void
 }) {
   const theme = useTheme()
@@ -60,6 +66,7 @@ export function SettingsPanel({
   const [sub, setSub] = useState<SubView>('menu')
   const [textVal, setTextVal] = useState('')
   const [note, setNote] = useState<string | undefined>()
+  const [updating, setUpdating] = useState(false)
 
   const candidates = useMemo(() => scanCookieCandidates({appDir}), [appDir, sub])
 
@@ -72,7 +79,7 @@ export function SettingsPanel({
         else setSub('menu')
       }
     },
-    {isActive: Boolean(process.stdin.isTTY)},
+    {isActive: isTTY && !updating},
   )
 
   const cookiesValueLabel = (() => {
@@ -88,16 +95,44 @@ export function SettingsPanel({
     return dict.cookiesNone
   })()
 
+  const cookiesFileLabel = config.cookiesFile
+    ? path.basename(config.cookiesFile)
+    : autoCookieFile
+      ? path.basename(autoCookieFile)
+      : '-'
+
   const menuItems = [
-    {key: 'outDir', value: 'outDir', label: `${dict.settingOutDir}: ${shortenPath(config.outDir, os.homedir(), 32)}`},
+    {key: 'outDir', value: 'outDir', label: `${dict.settingOutDir}: ${shortenPath(config.outDir, os.homedir(), 30)}`},
     {key: 'cookies', value: 'cookies', label: `${dict.settingCookies}: ${cookiesValueLabel}`},
-    {key: 'cookiesFile', value: 'cookiesFile', label: `${dict.cookiesFilePick.split(' ')[0] === 'Выберите' ? 'Файл cookies' : 'Cookies file'}: ${config.cookiesFile ? path.basename(config.cookiesFile) : autoCookieFile ? path.basename(autoCookieFile) : '-'}`},
+    {key: 'cookiesFile', value: 'cookiesFile', label: `${dict.settingCookiesFile}: ${cookiesFileLabel}`},
     {key: 'browser', value: 'browser', label: `${dict.settingBrowser}: ${config.cookiesBrowser ?? 'firefox'}`},
+    {key: 'proxy', value: 'proxy', label: `${dict.settingProxy}: ${config.proxy ?? dict.proxyOff}`},
+    {
+      key: 'bypassRu',
+      value: 'bypassRu',
+      label: `${dict.settingBypassRu}: ${config.bypassRuProxy ? dict.onLabel : dict.offLabel}`,
+    },
+    {key: 'network', value: 'network', label: dict.settingNetwork},
+    {key: 'updateEngines', value: 'updateEngines', label: updating ? dict.enginesUpdating : dict.settingUpdateEngines},
     {key: 'theme', value: 'theme', label: `${dict.settingTheme}: ${dict.themes[config.theme]}`},
-    {key: 'theme', value: 'theme', label: `${dict.settingTheme}: ${config.theme}`},
     {key: 'lang', value: 'lang', label: `${dict.settingLang}: ${config.lang.toUpperCase()}`},
     {key: 'back', value: 'back', label: dict.settingBack},
   ]
+
+  const runEngineUpdate = async () => {
+    if (updating) return
+    setUpdating(true)
+    setNote(dict.enginesUpdating)
+    try {
+      const [ytdlpPath, galleryDlPath] = await Promise.all([findExistingYtDlp(), findGalleryDl()])
+      const res = await updateEngines(ytdlpPath, galleryDlPath)
+      setNote(`${res.ytdlp} | ${res.galleryDl}`)
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : String(err))
+    } finally {
+      setUpdating(false)
+    }
+  }
 
   const handleMenuSelect = (item: {value: string}) => {
     setNote(undefined)
@@ -113,13 +148,20 @@ export function SettingsPanel({
       } else {
         onUpdate({...config, cookiesMode: next})
       }
-    } else if (item.value === 'theme') {
-      setSub('theme')
+    } else if (item.value === 'cookiesFile') {
+      setSub('cookiesFile')
     } else if (item.value === 'browser') {
       setSub('cookiesBrowser')
     } else if (item.value === 'proxy') {
       setTextVal(config.proxy ?? '')
       setSub('proxy')
+    } else if (item.value === 'bypassRu') {
+      onUpdate({...config, bypassRuProxy: !config.bypassRuProxy})
+      setNote(dict.savedBadge)
+    } else if (item.value === 'network') {
+      onOpenNetwork()
+    } else if (item.value === 'updateEngines') {
+      void runEngineUpdate()
     } else if (item.value === 'theme') {
       setSub('theme')
     } else if (item.value === 'lang') {
@@ -170,7 +212,7 @@ export function SettingsPanel({
     setSub('menu')
   }
 
-  const panelW = Math.max(46, Math.min(72, width))
+  const panelW = Math.max(50, Math.min(76, width))
 
   if (sub === 'outDir') {
     const quickItems = [
@@ -298,36 +340,36 @@ export function SettingsPanel({
       </Box>
     )
   }
-  
-if (sub === 'theme') {
-  const items = [
-    ...THEME_MODES.map(mode => ({
-      key: mode,
-      value: mode,
-      label: `${mode === config.theme ? `${theme.icons.ok} ` : '  '}${dict.themes[mode]}`,
-    })),
-    {key: 'back', value: '__back__', label: dict.settingBack},
-  ]
-  return (
-    <Box flexDirection="column" alignItems="center">
-      <Panel title={dict.themeTitle} width={panelW}>
-        <SelectInput
-          isFocused={isTTY}
-          indicatorComponent={Indicator}
-          itemComponent={Item}
-          items={items}
-          onSelect={item => {
-            if (item.value === '__back__') setSub('menu')
-            else {
-              onUpdate({...config, theme: item.value as ThemeMode})
-              setNote(dict.savedBadge)
-            }
-          }}
-        />
-      </Panel>
-    </Box>
-  )
-}
+
+  if (sub === 'theme') {
+    const items = [
+      ...THEME_MODES.map(mode => ({
+        key: mode,
+        value: mode,
+        label: `${mode === config.theme ? `${theme.icons.ok} ` : '  '}${dict.themes[mode]}`,
+      })),
+      {key: 'back', value: '__back__', label: dict.settingBack},
+    ]
+    return (
+      <Box flexDirection="column" alignItems="center">
+        <Panel title={dict.themeTitle} width={panelW}>
+          <SelectInput
+            isFocused={isTTY}
+            indicatorComponent={Indicator}
+            itemComponent={Item}
+            items={items}
+            onSelect={item => {
+              if (item.value === '__back__') setSub('menu')
+              else {
+                onUpdate({...config, theme: item.value as ThemeMode})
+                setNote(dict.savedBadge)
+              }
+            }}
+          />
+        </Panel>
+      </Box>
+    )
+  }
 
   if (sub === 'proxy') {
     return (
@@ -351,13 +393,23 @@ if (sub === 'theme') {
   return (
     <Box flexDirection="column" alignItems="center">
       <Panel title={dict.settingsTitle} width={panelW}>
-        <SelectInput isFocused={isTTY} indicatorComponent={Indicator} itemComponent={Item} items={menuItems} onSelect={handleMenuSelect} />
+        <SelectInput
+          isFocused={isTTY && !updating}
+          indicatorComponent={Indicator}
+          itemComponent={Item}
+          items={menuItems}
+          onSelect={handleMenuSelect}
+        />
       </Panel>
       {note ? (
         <Box marginTop={1}>
-          <Text color={theme.ok}>{`✓ ${note}`}</Text>
+          <Text color={theme.ok}>{`${theme.icons.ok} ${note}`}</Text>
         </Box>
-      ) : null}
+      ) : (
+        <Box marginTop={1}>
+          <Text color={theme.gray} dimColor={theme.dimSecondary}>{REPO_SHORT}</Text>
+        </Box>
+      )}
     </Box>
   )
 }

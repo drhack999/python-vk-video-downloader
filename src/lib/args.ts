@@ -1,5 +1,5 @@
 import {isLang, type Lang} from '../i18n.js'
-import {isThemeMode, type ThemeMode} from '../theme.js'
+import {isThemeMode, THEME_MODES, type ThemeMode} from '../theme.js'
 import {isPresetMode, type PresetMode} from './config.js'
 import {isSupportedBrowser, type SupportedBrowser} from './cookies.js'
 
@@ -11,12 +11,15 @@ export type CliArgs = {
   cookiesFile?: string
   cookiesBrowser?: SupportedBrowser
   proxy?: string
+  noRuBypass?: boolean
   preset?: PresetMode
   themeMode?: ThemeMode
   lang?: Lang
   playlist: boolean
   error?: string
 }
+
+const VALID_THEMES = THEME_MODES.join(', ')
 
 export function parseArgs(args: string[]): CliArgs {
   const result: CliArgs = {help: false, version: false, urls: [], playlist: false}
@@ -38,6 +41,8 @@ export function parseArgs(args: string[]): CliArgs {
       result.version = true
     } else if (arg === '--playlist') {
       result.playlist = true
+    } else if (arg === '--no-ru-bypass') {
+      result.noRuBypass = true
     } else if (arg === '-o' || arg === '--output') {
       const [val, next] = readValue(index, arg)
       if (!val) return result
@@ -82,12 +87,12 @@ export function parseArgs(args: string[]): CliArgs {
     } else if (arg === '--theme') {
       const [val, next] = readValue(index, arg)
       if (!val) return result
-      if (!isThemeMode(val)) return {...result, error: `unknown theme "${val}" - use auto, light, or dark`}
+      if (!isThemeMode(val)) return {...result, error: `unknown theme "${val}" - use ${VALID_THEMES}`}
       result.themeMode = val
       index = next
     } else if (arg.startsWith('--theme=')) {
       const val = arg.slice('--theme='.length)
-      if (!isThemeMode(val)) return {...result, error: `unknown theme "${val}" - use auto, light, or dark`}
+      if (!isThemeMode(val)) return {...result, error: `unknown theme "${val}" - use ${VALID_THEMES}`}
       result.themeMode = val
     } else if (arg === '--lang') {
       const [val, next] = readValue(index, arg)

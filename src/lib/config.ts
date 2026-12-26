@@ -18,13 +18,19 @@ export type AppConfig = {
   cookiesFile?: string
   cookiesBrowser?: SupportedBrowser
   proxy?: string
+  bypassRuProxy: boolean
   theme: ThemeMode
   lang: Lang
   queuePreset: PresetMode
 }
 
-export const CONFIG_DIR = path.join(os.homedir(), '.config', 'vk-video-downloader')
+export const CONFIG_DIR = path.join(os.homedir(), '.config', 'js-dw')
+export const LEGACY_CONFIG_DIR = path.join(os.homedir(), '.config', 'vk-video-downloader')
 export const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json')
+const LEGACY_CONFIG_FILE = path.join(LEGACY_CONFIG_DIR, 'config.json')
+
+export const APP_BIN_DIR = path.join(os.homedir(), '.js-dw', 'bin')
+export const LEGACY_BIN_DIR = path.join(os.homedir(), '.vk-video-downloader', 'bin')
 
 export function defaultOutDir(): string {
   return path.join(os.homedir(), 'Downloads')
@@ -34,6 +40,7 @@ export function defaultConfig(): AppConfig {
   return {
     outDir: defaultOutDir(),
     cookiesMode: 'auto',
+    bypassRuProxy: true,
     theme: 'auto',
     lang: 'ru',
     queuePreset: 'road',
@@ -42,14 +49,16 @@ export function defaultConfig(): AppConfig {
 
 export function loadConfig(): AppConfig {
   const base = defaultConfig()
+  const source = fs.existsSync(CONFIG_FILE) ? CONFIG_FILE : LEGACY_CONFIG_FILE
   try {
-    const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) as Record<string, unknown>
+    const raw = JSON.parse(fs.readFileSync(source, 'utf8')) as Record<string, unknown>
     return {
       outDir: typeof raw.outDir === 'string' && raw.outDir.trim() ? raw.outDir : base.outDir,
       cookiesMode: isCookiesMode(raw.cookiesMode) ? raw.cookiesMode : base.cookiesMode,
       cookiesFile: typeof raw.cookiesFile === 'string' && raw.cookiesFile.trim() ? raw.cookiesFile : undefined,
       cookiesBrowser: isSupportedBrowser(raw.cookiesBrowser) ? raw.cookiesBrowser : undefined,
       proxy: typeof raw.proxy === 'string' && raw.proxy.trim() ? raw.proxy.trim() : undefined,
+      bypassRuProxy: typeof raw.bypassRuProxy === 'boolean' ? raw.bypassRuProxy : base.bypassRuProxy,
       theme: isThemeMode(raw.theme) ? raw.theme : base.theme,
       lang: isLang(raw.lang) ? raw.lang : base.lang,
       queuePreset: isPresetMode(raw.queuePreset) ? raw.queuePreset : base.queuePreset,

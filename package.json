@@ -1,11 +1,12 @@
 {
-  "name": "vk-video-downloader",
-  "version": "2.0.0",
-  "description": "Modern terminal video downloader for VK, YouTube, Rutube & 1800+ sites with cookies support, road-ready 720p H.264 preset, and batch queue. Built on Ink & yoinks architecture.",
+  "name": "js-dw",
+  "version": "3.0.0",
+  "description": "Modern terminal media downloader (JS DW) for VK Video, YouTube, Rutube, Pinterest, Instagram, TikTok & 1800+ sites with photo carousels via gallery-dl, cookies support, Split-Tunneling IP check, and road-ready 720p H.264 presets.",
   "type": "module",
   "bin": {
-    "dw": "dist/cli.js",
-    "vkdw": "dist/cli.js"
+    "jsdw": "dist/cli.js",
+    "js-dw": "dist/cli.js",
+    "dw": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -26,12 +27,19 @@
   },
   "author": "drhack999",
   "keywords": [
-    "vk",
-    "vk-video",
+    "js-dw",
+    "jsdw",
     "video-downloader",
-    "yt-dlp",
+    "photo-downloader",
+    "vk-video",
     "youtube",
     "rutube",
+    "pinterest",
+    "instagram",
+    "tiktok",
+    "gallery-dl",
+    "yt-dlp",
+    "split-tunneling",
     "cookies",
     "cli",
     "tui",
@@ -56,10 +64,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/drhack999/python-vk-video-downloader.git"
+    "url": "git+https://github.com/drhack999/js-dw.git"
   },
-  "homepage": "https://github.com/drhack999/python-vk-video-downloader#readme",
+  "homepage": "https://github.com/drhack999/js-dw#readme",
   "bugs": {
-    "url": "https://github.com/drhack999/python-vk-video-downloader/issues"
+    "url": "https://github.com/drhack999/js-dw/issues"
   }
 }

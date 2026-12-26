@@ -7,15 +7,19 @@ import React from 'react'
 import {Box, renderToString, Text} from 'ink'
 import {FramedInput} from '../src/components/framed-input.js'
 import {Logo} from '../src/components/logo.js'
+import {NetworkPanelView} from '../src/components/network-panel.js'
 import {Panel} from '../src/components/panel.js'
 import {ProgressBar} from '../src/components/progress-bar.js'
 import {Shortcuts} from '../src/components/shortcuts.js'
 import {t} from '../src/i18n.js'
-import {themeFor, ThemeProvider} from '../src/theme.js'
+import {defaultConfig} from '../src/lib/config.js'
+import type {NetworkReport} from '../src/lib/network.js'
+import {REPO_SHORT} from '../src/lib/version.js'
+import {themeFor, ThemeProvider, type ThemeMode} from '../src/theme.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, 'docs', 'screenshots')
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkdw-shots-'))
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jsdw-shots-'))
 
 function findBrowser(): string {
   const candidates = [
@@ -42,11 +46,11 @@ const Gap = ({lines = 1}: {lines?: number}) =>
 
 function ScreenFrame({
   mode,
-  cols = 96,
-  rows = 22,
+  cols = 98,
+  rows = 24,
   children,
 }: {
-  mode: 'dark' | 'light'
+  mode: ThemeMode
   cols?: number
   rows?: number
   children: React.ReactNode
@@ -127,11 +131,19 @@ function ansiToHtml(ansi: string, bg: string, fg: string): string {
   return out
 }
 
-function capture(browser: string, name: string, mode: 'dark' | 'light', node: React.ReactElement, width = 1060, height = 470) {
+function capture(
+  browser: string,
+  name: string,
+  mode: ThemeMode,
+  node: React.ReactElement,
+  width = 1100,
+  height = 500,
+  cols = 98,
+) {
   const theme = themeFor(mode)
   const bg = theme.background ?? '#18181b'
   const fg = theme.primary ?? '#f4f4f5'
-  const raw = renderToString(node, {columns: 96})
+  const raw = renderToString(node, {columns: cols})
   const htmlBody = ansiToHtml(raw, bg, fg)
 
   const html = `<!doctype html>
@@ -151,8 +163,8 @@ function capture(browser: string, name: string, mode: 'dark' | 'light', node: Re
   }
   pre {
     font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
-    font-size: 16.5px;
-    line-height: 1.06;
+    font-size: 16px;
+    line-height: 1.08;
     letter-spacing: 0px;
     white-space: pre;
     font-variant-ligatures: none;
@@ -178,6 +190,53 @@ function capture(browser: string, name: string, mode: 'dark' | 'light', node: Re
   console.log('SAVED:', pngPath)
 }
 
+function renderHome(browser: string, file: string, mode: ThemeMode, netText: string, netColor: string | undefined) {
+  const th = themeFor(mode)
+  const activeTagline = th.tagline ? th.tagline.ru : dict.tagline
+  capture(
+    browser,
+    file,
+    mode,
+    h(
+      ScreenFrame,
+      {mode, rows: 22},
+      h(Logo, {staticMode: true}),
+      h(Gap),
+      h(Text, {color: th.primary}, activeTagline),
+      h(Text, {color: th.gray}, dict.sites),
+      h(Gap),
+      h(
+        FramedInput,
+        {title: dict.pasteTitle, width: 64, button: dict.goButton},
+        h(Text, null, h(Text, {inverse: true}, ' '), h(Text, {color: th.gray}, dict.placeholder)),
+      ),
+      h(Gap),
+      h(
+        Text,
+        null,
+        h(Text, {color: th.gray}, 'папка: ~\\Downloads  ·  cookies: vk_cookies.txt (auto)  ·  сеть: '),
+        h(Text, {color: netColor}, netText),
+      ),
+      h(Gap, {lines: 2}),
+      h(Shortcuts, {
+        items: [
+          ['↵', dict.hints.go],
+          ['↑', dict.hints.history],
+          ['^q', dict.hints.queue],
+          ['^n', dict.hints.network],
+          ['^s', dict.hints.settings],
+          ['^t', mode],
+          ['^l', 'RU'],
+          ['^c', dict.hints.quit],
+        ],
+      }),
+      h(Text, {color: th.gray}, REPO_SHORT),
+    ),
+    1120,
+    490,
+  )
+}
+
 async function main() {
   process.env.FORCE_COLOR = '3'
   delete process.env.NO_COLOR
@@ -185,45 +244,8 @@ async function main() {
   const browser = findBrowser()
 
   try {
-    // 1. Home screen (Dark, RU)
-    {
-      const th = themeFor('dark')
-      capture(
-        browser,
-        'home',
-        'dark',
-        h(
-          ScreenFrame,
-          {mode: 'dark', rows: 22},
-          h(Logo, {staticMode: true}),
-          h(Gap),
-          h(Text, {color: th.primary}, dict.tagline),
-          h(Text, {color: th.gray}, dict.sites),
-          h(Gap),
-          h(
-            FramedInput,
-            {title: dict.pasteTitle, width: 62, button: dict.goButton},
-            h(Text, null, h(Text, {inverse: true}, ' '), h(Text, {color: th.gray}, dict.placeholder)),
-          ),
-          h(Gap),
-          h(Text, {color: th.accent}, dict.clipboardSingle),
-          h(Gap, {lines: 2}),
-          h(Shortcuts, {
-            items: [
-              ['↵', dict.hints.go],
-              ['↑', dict.hints.history],
-              ['^q', dict.hints.queue],
-              ['^s', dict.hints.settings],
-              ['^t', 'тема:dark'],
-              ['^l', 'RU'],
-              ['^c', dict.hints.quit],
-            ],
-          }),
-        ),
-        1060,
-        460,
-      )
-    }
+    // 1. Home (Dark, RU)
+    renderHome(browser, 'home', 'dark', 'DE/RU split ok', themeFor('dark').ok)
 
     // 2. Presets picker (Dark, RU)
     {
@@ -255,7 +277,7 @@ async function main() {
               h(Text, {bold: true, color: th.primary}, 'Лекция: Архитектура сетей и'),
               h(Text, {bold: true, color: th.primary}, 'основы передачи данных'),
               h(Gap),
-              h(Text, {color: th.gray}, '▸ VK Video · 42:15 · ТехноКанал'),
+              h(Text, {color: th.gray}, '[VK] VK Video · 42:15 · ТехноКанал'),
               h(Text, {color: th.gray}, 'cookies: vk_cookies.txt (auto)'),
             ),
             h(
@@ -265,7 +287,7 @@ async function main() {
                 h(
                   Text,
                   {key: i, bold: it.active, color: it.active ? th.primary : th.gray},
-                  h(Text, {color: it.active ? th.accent : th.gray}, it.active ? '❯ ' : '  '),
+                  h(Text, {color: it.active ? th.accent : th.gray}, it.active ? `${th.icons.active} ` : '  '),
                   it.label,
                 ),
               ),
@@ -282,17 +304,133 @@ async function main() {
             ],
           }),
         ),
-        1060,
-        460,
+        1120,
+        490,
       )
     }
 
-    // 3. Batch queue & progress (Dark, RU)
+    // 3. Batch queue (Dark, RU)
     {
       const th = themeFor('dark')
       capture(
         browser,
         'queue',
+        'dark',
+        h(
+          ScreenFrame,
+          {mode: 'dark', rows: 24},
+          h(Logo, {staticMode: true}),
+          h(Gap),
+          h(Text, {color: th.primary}, dict.tagline),
+          h(Gap),
+          h(
+            Box,
+            {width: 74, justifyContent: 'space-between', marginBottom: 1},
+            h(Text, {color: th.gray}, 'Пресет: ', h(Text, {bold: true, color: th.accent}, dict.presetRoad)),
+            h(Text, {color: th.gray}, '[1/3] p'),
+          ),
+          h(
+            Panel,
+            {title: dict.queueTitle(5), width: 74},
+            h(Text, {bold: true, color: th.primary}, h(Text, {color: th.accent}, `${th.icons.active} `), '1. [VK] vkvideo.ru/video-123456_789'),
+            h(Text, {color: th.gray}, '  2. [YT] youtu.be/dQw4w9WgXcQ'),
+            h(Text, {color: th.gray}, '  3. [PT] pin.it/demo12345'),
+            h(Text, {color: th.gray}, '  4. [IG] instagram.com/p/CdemoCarousel/'),
+            h(Text, {color: th.gray}, '  5. [RT] rutube.ru/video/sample-lecture/'),
+          ),
+          h(Gap),
+          h(Text, {color: th.primary, bold: true}, 'очередь 2/5  ·  В дорогу · 720p MP4'),
+          h(ProgressBar, {percent: 0.62, width: 34}),
+          h(Text, {color: th.gray}, '   8.4 MB/s  00:18 ост.'),
+          h(Gap),
+          h(Shortcuts, {
+            items: [
+              ['↵', dict.hints.start],
+              ['p', dict.presetRoad],
+              ['a', '+url'],
+              ['d', dict.hints.remove],
+              ['^n', dict.hints.network],
+              ['esc', dict.hints.back],
+            ],
+          }),
+        ),
+        1120,
+        540,
+      )
+    }
+
+    // 4. Network & IP Split-Tunneling panel (Dark, RU, strictly synthetic/masked IPs)
+    {
+      const th = themeFor('dark')
+      const demoReport: NetworkReport = {
+        checkedAt: Date.now(),
+        global: {
+          ip: '185.22.14.99',
+          country: 'DE',
+          city: 'Frankfurt',
+          source: 'ipwho.is',
+          latencyMs: 312,
+        },
+        ru: {
+          ip: '95.174.10.20',
+          country: 'RU',
+          city: 'Moscow',
+          source: 'api.ipgeo.ru',
+          latencyMs: 248,
+        },
+        reachability: [
+          {key: 'youtube', label: 'YouTube', ok: true, status: 204, latencyMs: 410},
+          {key: 'instagram', label: 'Instagram', ok: true, status: 200, latencyMs: 820},
+          {key: 'tiktok', label: 'TikTok', ok: true, status: 200, latencyMs: 690},
+        ],
+        verdict: {status: 'split_ok', restrictedGlobal: false, sameIp: false},
+      }
+      const cfg = {...defaultConfig(), proxy: 'http://127.0.0.1:10808', bypassRuProxy: true}
+      capture(
+        browser,
+        'network',
+        'dark',
+        h(
+          ScreenFrame,
+          {mode: 'dark', rows: 27},
+          h(Logo, {staticMode: true}),
+          h(Gap),
+          h(NetworkPanelView, {
+            report: demoReport,
+            loading: false,
+            revealIp: false,
+            config: cfg,
+            dict,
+            width: 78,
+          }),
+          h(Gap),
+          h(Shortcuts, {
+            items: [
+              ['r', dict.hints.refresh],
+              ['v', dict.hints.revealIp],
+              ['s', dict.hints.settings],
+              ['esc', dict.hints.back],
+              ['^c', dict.hints.quit],
+            ],
+          }),
+        ),
+        1120,
+        620,
+      )
+    }
+
+    // 5. Gallery / Carousel picker (Dark, RU)
+    {
+      const th = themeFor('dark')
+      const items = [
+        {label: '◆ Все фото (оригинал)', active: true},
+        {label: '▸ Видео + Фото (вся карусель)', active: false},
+        {label: '♪ Только звук (MP3)', active: false},
+        {label: '▶ Видео (максимум качества)', active: false},
+      ]
+      capture(
+        browser,
+        'gallery',
         'dark',
         h(
           ScreenFrame,
@@ -303,77 +441,54 @@ async function main() {
           h(Gap),
           h(
             Box,
-            {width: 72, justifyContent: 'space-between', marginBottom: 1},
-            h(Text, {color: th.gray}, 'Пресет: ', h(Text, {bold: true, color: th.accent}, dict.presetRoad)),
-            h(Text, {color: th.gray}, '[1/3] p'),
+            {width: 82},
+            h(
+              Box,
+              {flexDirection: 'column', flexGrow: 1, flexBasis: 0, paddingTop: 1, paddingRight: 3},
+              h(Text, {bold: true, color: th.primary}, '[IG] Instagram'),
+              h(Text, {color: th.gray}, 'instagram.com/p/CdemoCarousel/'),
+              h(Gap),
+              h(Text, {color: th.gray}, 'Все слайды сохраняются по порядку'),
+              h(Text, {color: th.gray}, '(01.jpg, 02.mp4, ...) в подпапку.'),
+              h(Text, {color: th.gray}, 'Для приватных нужны cookies (^s).'),
+            ),
+            h(
+              Panel,
+              {title: dict.galleryTitle, width: 44},
+              ...items.map((it, i) =>
+                h(
+                  Text,
+                  {key: i, bold: it.active, color: it.active ? th.primary : th.gray},
+                  h(Text, {color: it.active ? th.accent : th.gray}, it.active ? `${th.icons.active} ` : '  '),
+                  it.label,
+                ),
+              ),
+            ),
           ),
-          h(
-            Panel,
-            {title: dict.queueTitle(3), width: 72},
-            h(Text, {bold: true, color: th.primary}, h(Text, {color: th.accent}, '❯ '), '1. [VK Video] vkvideo.ru/video-123456_789'),
-            h(Text, {color: th.gray}, '  2. [YouTube] youtu.be/dQw4w9WgXcQ'),
-            h(Text, {color: th.gray}, '  3. [Rutube] rutube.ru/video/sample-lecture/'),
-          ),
-          h(Gap),
-          h(Text, {color: th.primary, bold: true}, 'очередь 2/3  ·  В дорогу · 720p MP4'),
-          h(ProgressBar, {percent: 0.62, width: 34}),
-          h(Text, {color: th.gray}, '   8.4 MB/s  00:18 ост.'),
-          h(Gap),
-          h(Shortcuts, {
-            items: [
-              ['↵', dict.hints.start],
-              ['p', dict.presetRoad],
-              ['a', '+url'],
-              ['d', dict.hints.remove],
-              ['esc', dict.hints.back],
-              ['^c', dict.hints.quit],
-            ],
-          }),
-        ),
-        1060,
-        500,
-      )
-    }
-
-    // 4. Light theme home
-    {
-      const th = themeFor('light')
-      capture(
-        browser,
-        'light',
-        'light',
-        h(
-          ScreenFrame,
-          {mode: 'light', rows: 22},
-          h(Logo, {staticMode: true}),
-          h(Gap),
-          h(Text, {color: th.primary}, dict.tagline),
-          h(Text, {color: th.gray}, dict.sites),
-          h(Gap),
-          h(
-            FramedInput,
-            {title: dict.pasteTitle, width: 62, button: dict.goButton},
-            h(Text, null, h(Text, {inverse: true}, ' '), h(Text, {color: th.gray}, dict.placeholder)),
-          ),
-          h(Gap),
-          h(Text, {color: th.gray}, 'папка: ~\\Downloads  ·  cookies: vk_cookies.txt (auto)'),
           h(Gap, {lines: 2}),
           h(Shortcuts, {
             items: [
+              ['↑↓', dict.hints.choose],
               ['↵', dict.hints.go],
-              ['↑', dict.hints.history],
-              ['^q', dict.hints.queue],
-              ['^s', dict.hints.settings],
-              ['^t', 'тема:light'],
-              ['^l', 'RU'],
+              ['esc', dict.hints.back],
+              ['^t', 'тема:dark'],
               ['^c', dict.hints.quit],
             ],
           }),
         ),
-        1060,
-        460,
+        1120,
+        490,
       )
     }
+
+    // 6. Light theme home
+    renderHome(browser, 'light', 'light', 'DE/RU split ok', themeFor('light').ok)
+
+    // 7. Anton's Cyberpunk 2077 theme
+    renderHome(browser, 'cyberpunk', 'cyberpunk', 'DE/RU split ok', themeFor('cyberpunk').ok)
+
+    // 8. Anton's Genshin Impact theme
+    renderHome(browser, 'genshin', 'genshin', 'DE/RU split ok', themeFor('genshin').ok)
   } finally {
     fs.rmSync(tmpDir, {recursive: true, force: true})
   }

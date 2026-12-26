@@ -2,27 +2,29 @@ import React, {useEffect, useMemo, useRef, useState} from 'react'
 import {Box, Text} from 'ink'
 import {type Theme, type ThemeMode, useTheme} from '../theme.js'
 
+// Crisp 19-column pixel block art spelling "JS DW"
 const DEFAULT_ART = [
-  '▓ ▓ █ █   █▀▄ ▓   ▓',
-  '█ ▓ ▓▀▄   █ ▓ █ ▄ █',
-  ' ▀  ▀ ▀   ▀▀   ▀ ▀ ',
+  '  █ ▄▀▀   █▀▄ ▓   ▓',
+  '▄ █ ▀▀▄   █ ▓ █ ▄ █',
+  ' ▀  ▀▀    ▀▀   ▀ ▀ ',
 ]
 
+// Preserves Anton's themed skins (genshin, cyberpunk, rdr) around the JS DW wordmark
 const THEME_ART: Partial<Record<ThemeMode, string[]>> = {
   genshin: [
-    '   ✦   ▓ ▓ █ █   █▀▄ ▓   ▓   ✦  ',
-    ' ✦ ◈ ✦ █ ▓ ▓▀▄   █ ▓ █ ▄ █ ✦ ◈ ✦',
-    '   ✦    ▀  ▀ ▀   ▀▀   ▀ ▀    ✦  ',
+    '   ✦     █ ▄▀▀   █▀▄ ▓   ▓   ✦   ',
+    ' ✦ ◈ ✦ ▄ █ ▀▀▄   █ ▓ █ ▄ █ ✦ ◈ ✦ ',
+    '   ✦    ▀  ▀▀    ▀▀   ▀ ▀    ✦   ',
   ],
   cyberpunk: [
-    '//█▀  ▓ ▓ █ █   █▀▄ ▓   ▓  ▀█//',
-    '>>█   █ ▓ ▓▀▄   █ ▓ █ ▄ █   █<<',
-    '//█▄   ▀  ▀ ▀   ▀▀   ▀ ▀   ▄█//',
+    '//█▀    █ ▄▀▀   █▀▄ ▓   ▓  ▀█//',
+    '>>█   ▄ █ ▀▀▄   █ ▓ █ ▄ █   █<<',
+    '//█▄   ▀  ▀▀    ▀▀   ▀ ▀   ▄█//',
   ],
   rdr: [
-    '═★═   ▓ ▓ █ █   █▀▄ ▓   ▓   ═★═',
-    '«◈»   █ ▓ ▓▀▄   █ ▓ █ ▄ █   «◈»',
-    '═★═    ▀  ▀ ▀   ▀▀   ▀ ▀    ═★═',
+    '═★═     █ ▄▀▀   █▀▄ ▓   ▓   ═★═',
+    '«◈»   ▄ █ ▀▀▄   █ ▓ █ ▄ █   «◈»',
+    '═★═    ▀  ▀▀    ▀▀   ▀ ▀    ═★═',
   ],
 }
 

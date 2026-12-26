@@ -5,44 +5,49 @@ import {App, type Outcome} from '../src/app.js'
 import {parseArgs} from '../src/lib/args.js'
 import {captureFrames} from '../src/lib/click-map.js'
 import {loadConfig} from '../src/lib/config.js'
+import {APP_NAME, REPO_SHORT, VERSION} from '../src/lib/version.js'
 
-const VERSION = '2.0.0'
 const APP_DIR = path.dirname(process.execPath)
 
 const HELP = `
-  vk-video-downloader v${VERSION} - VK, YouTube & 1800+ sites in your terminal.
+  ${APP_NAME} v${VERSION} - video, photo & carousel downloader for your terminal.
+  ${REPO_SHORT}
 
   Usage
+    $ js-dw [url ...]
+    $ jsdw [url ...]
     $ dw [url ...]
-    $ vkdw [url ...]
 
   Examples
-    $ dw                                    (interactive TUI)
-    $ dw https://vkvideo.ru/video-...       (straight to presets / format picker)
-    $ dw --preset road https://youtu.be/... (720p H.264 MP4 for mobile)
-    $ dw url1 url2 url3                     (open batch queue)
+    $ js-dw                                    (interactive TUI)
+    $ js-dw https://vkvideo.ru/video-...       (straight to presets / format picker)
+    $ js-dw https://pin.it/...                 (Pinterest pin / board via gallery-dl)
+    $ js-dw --preset road https://youtu.be/... (720p H.264 MP4 for mobile)
+    $ js-dw url1 url2 url3                     (open batch queue)
 
   Options
     -o, --output <dir>               output folder (default: ~/Downloads)
     --cookies <path>                 path to Netscape cookies.txt
     --cookies-from-browser <name>    firefox, chrome, edge, yandex, brave, opera, safari
     --proxy <url>                    HTTP/SOCKS5 proxy (e.g. http://127.0.0.1:10808)
+    --no-ru-bypass                   send RU domains through proxy as well
     --preset <road|best|audio>       skip picker and download using preset
     --playlist                       expand playlist URL into batch queue
-    --theme <auto|light|dark>        terminal theme for this run
+    --theme <mode>                   auto, light, dark, genshin, cyberpunk, rdr
     --lang <ru|en>                   UI language for this run
     -h, --help                       show this help
     -v, --version                    show version
 
+  Shortcuts inside TUI: Ctrl+N (Network/IP check), Ctrl+S (Settings), Ctrl+Q (Queue), Ctrl+T (Theme), Ctrl+L (RU/EN).
   Auto-detects vk_cookies.txt or cookies.txt next to the app or in the current folder.
-  Based on yoinks (MIT License, Pablo Stanley) and powered by yt-dlp + ffmpeg.
+  Based on yoinks (MIT License, Pablo Stanley). Powered by yt-dlp, gallery-dl & ffmpeg.
 `
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
 
   if (args.error) {
-    console.error(`dw: ${args.error}\nTry "dw --help" for usage.`)
+    console.error(`js-dw: ${args.error}\nTry "js-dw --help" for usage.`)
     process.exit(1)
   }
 
@@ -52,7 +57,7 @@ async function main() {
   }
 
   if (args.version) {
-    console.log(VERSION)
+    console.log(`${APP_NAME} v${VERSION} (${REPO_SHORT})`)
     process.exit(0)
   }
 
@@ -67,6 +72,7 @@ async function main() {
     config.cookiesBrowser = args.cookiesBrowser
   }
   if (args.proxy) config.proxy = args.proxy
+  if (args.noRuBypass) config.bypassRuProxy = false
   if (args.themeMode) config.theme = args.themeMode
   if (args.lang) config.lang = args.lang
   if (args.preset) config.queuePreset = args.preset

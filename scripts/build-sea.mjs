@@ -7,8 +7,9 @@ import {build} from 'esbuild'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = path.join(root, 'build')
 const releaseDir = path.join(root, 'release')
-const portableDir = path.join(releaseDir, 'vk-video-downloader-v2.0.0-win-x64')
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+const baseName = `js-dw-v${version}-win-x64`
+const portableDir = path.join(releaseDir, baseName)
 
 fs.rmSync(buildDir, {recursive: true, force: true})
 fs.rmSync(releaseDir, {recursive: true, force: true})
@@ -17,7 +18,7 @@ fs.mkdirSync(portableDir, {recursive: true})
 
 const esmBundle = path.join(buildDir, 'sea-entry.mjs')
 const seaConfigPath = path.join(buildDir, 'sea-config.json')
-const exeOut = path.join(portableDir, 'dw.exe')
+const exeOut = path.join(portableDir, 'js-dw.exe')
 
 // Stub optional/external packages that are not available inside a single executable
 const stubPlugin = {
@@ -31,7 +32,6 @@ const stubPlugin = {
       contents: 'export default null;',
       loader: 'js',
     }))
-    // Avoid pulling ink devtools into production SEA bundle
     b.onResolve({filter: /^\.\/devtools\.js$/}, args => {
       if (args.importer.includes('ink')) return {path: args.path, namespace: 'sea-stub'}
       return null
@@ -79,20 +79,26 @@ try {
 
 console.log('[3/4] Assembling portable package...')
 if (!seaBuilt) {
-  // Fallback: copy dist bundle + node launcher bat
   fs.mkdirSync(path.join(portableDir, 'dist'), {recursive: true})
   fs.copyFileSync(path.join(root, 'dist', 'cli.js'), path.join(portableDir, 'dist', 'cli.js'))
   fs.copyFileSync(path.join(root, 'package.json'), path.join(portableDir, 'package.json'))
 } else {
-  // Also copy standalone dw.exe directly into release/ for one-file download
-  fs.copyFileSync(exeOut, path.join(releaseDir, `vk-video-downloader-v${version}-win-x64.exe`))
+  fs.copyFileSync(exeOut, path.join(releaseDir, `${baseName}.exe`))
 }
 
-// Bundle ffmpeg.exe from ffmpeg-static if present so users need zero PATH setup
+const binOut = path.join(portableDir, 'bin')
+fs.mkdirSync(binOut, {recursive: true})
+
+// Bundle ffmpeg.exe from ffmpeg-static if present
 const ffmpegStatic = path.join(root, 'node_modules', 'ffmpeg-static', 'ffmpeg.exe')
 if (fs.existsSync(ffmpegStatic)) {
-  fs.mkdirSync(path.join(portableDir, 'bin'), {recursive: true})
-  fs.copyFileSync(ffmpegStatic, path.join(portableDir, 'bin', 'ffmpeg.exe'))
+  fs.copyFileSync(ffmpegStatic, path.join(binOut, 'ffmpeg.exe'))
+}
+
+// Bundle standalone gallery-dl.exe if present in local bin/
+const galleryDlLocal = path.join(root, 'bin', 'gallery-dl.exe')
+if (fs.existsSync(galleryDlLocal)) {
+  fs.copyFileSync(galleryDlLocal, path.join(binOut, 'gallery-dl.exe'))
 }
 
 fs.writeFileSync(
@@ -100,28 +106,38 @@ fs.writeFileSync(
   [
     '@echo off',
     'chcp 65001 >nul',
-    'title VK Video Downloader v2.0.0',
-    seaBuilt ? '"%~dp0dw.exe" %*' : 'node "%~dp0dist\\cli.js" %*',
+    `title JS DW v${version}`,
+    seaBuilt ? '"%~dp0js-dw.exe" %*' : 'node "%~dp0dist\\cli.js" %*',
     'if errorlevel 1 pause',
     '',
   ].join('\r\n'),
   'utf8',
 )
 
+const hasGalleryDl = fs.existsSync(path.join(binOut, 'gallery-dl.exe'))
 fs.writeFileSync(
   path.join(portableDir, 'README-PORTABLE.txt'),
   [
-    `vk-video-downloader v${version} (Windows x64 Portable)`,
+    `JS DW v${version} (Windows x64 Portable)`,
+    'https://github.com/drhack999/js-dw',
     '====================================================',
     '',
-    '1. Double-click start.bat (or run dw.exe from Windows Terminal / cmd).',
+    '1. Double-click start.bat (or run js-dw.exe from Windows Terminal / cmd).',
     '2. No Python, Node.js, or FFmpeg installation required.',
-    '   - ffmpeg.exe is bundled in bin\\ffmpeg.exe.',
-    '   - yt-dlp.exe is downloaded automatically on first run.',
-    '3. For private VK videos:',
-    '   - Place vk_cookies.txt right next to dw.exe (auto-detected), OR',
-    '   - Press Ctrl+S inside the app and select cookies from browser (Firefox/Chrome/Edge/Yandex).',
-    '4. Press Ctrl+Q for batch queue, Ctrl+T to switch theme, Ctrl+L for RU/EN.',
+    '   - bin\\ffmpeg.exe is bundled.',
+    hasGalleryDl
+      ? '   - bin\\gallery-dl.exe is bundled (photos, carousels, Pinterest, IG, TikTok).'
+      : '   - gallery-dl.exe downloads automatically on first photo/carousel link.',
+    '   - yt-dlp.exe downloads automatically on first video link.',
+    '3. For private VK / Instagram / Boosty media:',
+    '   - Place vk_cookies.txt (or cookies.txt) right next to js-dw.exe, OR',
+    '   - Press Ctrl+S -> Cookies mode -> browser (Firefox recommended).',
+    '4. Hotkeys:',
+    '   - Ctrl+N: Network, IP and Split-Tunneling check (RU/IR/CN warning, masked IPs)',
+    '   - Ctrl+Q: Batch queue',
+    '   - Ctrl+S: Settings (folder, cookies, proxy, RU bypass, update engines, theme)',
+    '   - Ctrl+T: Switch theme (auto, light, dark, genshin, cyberpunk, rdr)',
+    '   - Ctrl+L: Switch language (RU / EN)',
     '',
   ].join('\r\n'),
   'utf8',
@@ -130,8 +146,7 @@ fs.writeFileSync(
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(portableDir, 'LICENSE'))
 
 console.log('[4/4] Creating zip archive...')
-const zipPath = path.join(releaseDir, `vk-video-downloader-v${version}-win-x64.zip`)
-// Small pause helps avoid transient AV locks on freshly copied executables
+const zipPath = path.join(releaseDir, `${baseName}.zip`)
 await new Promise(r => setTimeout(r, 1500))
 try {
   execFileSync('tar.exe', ['-a', '-c', '-f', zipPath, '-C', portableDir, '.'], {stdio: 'inherit'})
@@ -147,9 +162,8 @@ try {
   )
 }
 
-// Verify critical files made it into the archive
 const listing = execFileSync('tar.exe', ['-t', '-f', zipPath], {encoding: 'utf8'})
-for (const required of ['dw.exe', 'start.bat', 'bin/ffmpeg.exe']) {
+for (const required of ['js-dw.exe', 'start.bat', 'bin/ffmpeg.exe', 'LICENSE', 'README-PORTABLE.txt']) {
   if (!listing.includes(required)) {
     throw new Error(`Archive verification failed: missing ${required} in ${zipPath}`)
   }

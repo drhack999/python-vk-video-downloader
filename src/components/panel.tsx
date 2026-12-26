@@ -1,6 +1,7 @@
 import React, {type ReactNode} from 'react'
 import {Box, Text} from 'ink'
 import {type ThemeBorderStyle, useTheme} from '../theme.js'
+
 const TOP_BORDER: Record<ThemeBorderStyle, {left: string; horiz: string; right: string}> = {
   round: {left: '╭', horiz: '─', right: '╮'},
   single: {left: '┌', horiz: '─', right: '┐'},
@@ -10,6 +11,7 @@ const TOP_BORDER: Record<ThemeBorderStyle, {left: string; horiz: string; right: 
   doubleSingle: {left: '╓', horiz: '─', right: '╖'},
   classic: {left: '+', horiz: '-', right: '+'},
 }
+
 export function Panel({title, width, children}: {title: string; width: number; children: ReactNode}) {
   const theme = useTheme()
   const {left, horiz, right} = TOP_BORDER[theme.borderStyle]
@@ -20,6 +22,7 @@ export function Panel({title, width, children}: {title: string; width: number; c
   const tail = Math.max(0, inner - displayTitle.length - 3)
   const borderColor = theme.borderColor ?? theme.gray
   const titleColor = theme.titleColor ?? theme.primary
+
   return (
     <Box flexDirection="column" width={width}>
       <Text>

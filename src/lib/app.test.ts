@@ -4,14 +4,27 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {t} from '../i18n.js'
-import {isThemeMode, nextThemeMode, themeFor} from '../theme.js'
+import {isThemeMode, nextThemeMode, THEME_MODES, themeFor} from '../theme.js'
 import {parseArgs} from './args.js'
 import {findAutoCookiesFile, resolveCookies, validateCookiesFile} from './cookies.js'
 import {translateYtDlpError} from './errors.js'
+import {
+  classifyRouting,
+  isRestrictedCountry,
+  isRuDomain,
+  isValidPublicIp,
+  maskIp,
+  parseCloudflareTrace,
+  resolveEffectiveProxy,
+  shouldBypassProxyForUrl,
+} from './network.js'
 import {detectPlatform, extractUrls, isProbablyUrl, looksLikePlaylist} from './platforms.js'
+import {buildGalleryChoices, extractSafeFolderSlug, routeUrl} from './router.js'
+import {extractTikTokSlidesFromHtml} from './tiktok-photo.js'
+import {isNewerVersion} from './update.js'
 import {buildChoices, buildPresetChoice, buildPresets} from './ytdlp.js'
 
-test('parses single and multiple urls with VK/road options', () => {
+test('parses single and multiple urls with JS DW options including all themes', () => {
   const parsed = parseArgs([
     '-o',
     'D:/Videos',
@@ -19,7 +32,8 @@ test('parses single and multiple urls with VK/road options', () => {
     'firefox',
     '--preset',
     'road',
-    '--theme=dark',
+    '--theme=cyberpunk',
+    '--no-ru-bypass',
     '--lang',
     'en',
     '--playlist',
@@ -30,29 +44,54 @@ test('parses single and multiple urls with VK/road options', () => {
   assert.equal(parsed.outDir, 'D:/Videos')
   assert.equal(parsed.cookiesBrowser, 'firefox')
   assert.equal(parsed.preset, 'road')
-  assert.equal(parsed.themeMode, 'dark')
+  assert.equal(parsed.themeMode, 'cyberpunk')
+  assert.equal(parsed.noRuBypass, true)
   assert.equal(parsed.lang, 'en')
   assert.equal(parsed.playlist, true)
   assert.equal(parsed.urls.length, 2)
 })
 
-test('rejects invalid CLI options', () => {
-  assert.match(parseArgs(['--theme', 'sepia']).error ?? '', /unknown theme/)
+test('rejects invalid CLI options and lists all valid themes', () => {
+  const badTheme = parseArgs(['--theme', 'sepia']).error ?? ''
+  assert.match(badTheme, /unknown theme/)
+  assert.match(badTheme, /genshin/)
+  assert.match(badTheme, /cyberpunk/)
+  assert.match(badTheme, /rdr/)
   assert.match(parseArgs(['--preset', '4k']).error ?? '', /unknown preset/)
   assert.match(parseArgs(['--lang', 'de']).error ?? '', /unknown lang/)
   assert.match(parseArgs(['--cookies-from-browser', 'lynx']).error ?? '', /unsupported browser/)
   assert.match(parseArgs(['--nope']).error ?? '', /unknown option/)
 })
 
-test('detects VK, YouTube, Rutube and extracts multi-URL pastes', () => {
+test('detects RU and global platforms and extracts multi-URL pastes', () => {
   assert.equal(detectPlatform('https://vkvideo.ru/video-123_456').label, 'VK Video')
   assert.equal(detectPlatform('https://m.vk.com/video1_2').label, 'VK Video')
-  assert.equal(detectPlatform('https://youtu.be/abc').label, 'YouTube')
   assert.equal(detectPlatform('https://rutube.ru/video/xyz/').label, 'Rutube')
+  assert.equal(detectPlatform('https://ok.ru/video/123').label, 'OK.ru')
+  assert.equal(detectPlatform('https://dzen.ru/video/watch/123').label, 'Dzen')
+  assert.equal(detectPlatform('https://my.mail.ru/mail/user/video/1/2.html').label, 'Mail.ru')
+  assert.equal(detectPlatform('https://www.1tv.ru/shows/demo').label, '1tv.ru')
+  assert.equal(detectPlatform('https://smotrim.ru/video/123').label, 'Smotrim')
+  assert.equal(detectPlatform('https://www.ntv.ru/video/123/').label, 'NTV')
+  assert.equal(detectPlatform('https://pikabu.ru/story/demo_123').label, 'Pikabu')
+  assert.equal(detectPlatform('https://boosty.to/author/posts/123').label, 'Boosty')
+  assert.equal(detectPlatform('https://coub.com/view/abc').label, 'Coub')
+  assert.equal(detectPlatform('https://www.twitch.tv/videos/123').label, 'Twitch')
+  assert.equal(detectPlatform('https://soundcloud.com/user/track').label, 'SoundCloud')
+  assert.equal(detectPlatform('https://youtu.be/abc').label, 'YouTube')
+  assert.equal(detectPlatform('https://music.youtube.com/watch?v=abc').label, 'YT Music')
+  assert.equal(detectPlatform('https://pin.it/abc123').label, 'Pinterest')
+  assert.equal(detectPlatform('https://ru.pinterest.com/pin/12345/').label, 'Pinterest')
+  assert.equal(detectPlatform('https://www.instagram.com/p/Cxyz/').label, 'Instagram')
+  assert.equal(detectPlatform('https://www.tiktok.com/@u/photo/712345').label, 'TikTok')
+  assert.equal(detectPlatform('https://www.reddit.com/r/pics/comments/1/').label, 'Reddit')
+  assert.equal(detectPlatform('https://x.com/user/status/123').label, 'X / Twitter')
+
   assert.equal(isProbablyUrl('https://vk.com/video-1_2'), true)
   assert.equal(isProbablyUrl('not a url'), false)
   assert.equal(looksLikePlaylist('https://www.youtube.com/watch?v=abc&list=PL123'), true)
   assert.equal(looksLikePlaylist('https://vkvideo.ru/playlist/-123_45'), true)
+  assert.equal(looksLikePlaylist('https://rutube.ru/plst/12345/'), true)
   assert.equal(looksLikePlaylist('https://vkvideo.ru/video-123_456'), false)
 
   const urls = extractUrls(
@@ -61,8 +100,139 @@ test('detects VK, YouTube, Rutube and extracts multi-URL pastes', () => {
   assert.deepEqual(urls, ['https://vkvideo.ru/video-1_2', 'https://youtu.be/abc', 'https://rutube.ru/video/9/'])
 })
 
+test('routes URLs between yt-dlp, gallery-dl, and hybrid modes', () => {
+  assert.equal(routeUrl('https://vkvideo.ru/video-123_456').engine, 'ytdlp')
+  assert.equal(routeUrl('https://vk.com/album-123_456').engine, 'gallery-dl')
+  assert.equal(routeUrl('https://www.youtube.com/watch?v=abc').engine, 'ytdlp')
+  assert.equal(routeUrl('https://www.instagram.com/reel/abc/').engine, 'ytdlp')
+  assert.equal(routeUrl('https://www.instagram.com/p/abc/').engine, 'hybrid')
+  assert.equal(routeUrl('https://www.instagram.com/stories/user/123/').engine, 'gallery-dl')
+  assert.equal(routeUrl('https://www.tiktok.com/@user/video/123').engine, 'ytdlp')
+  const ttPhoto = routeUrl('https://www.tiktok.com/@user/photo/777')
+  assert.equal(ttPhoto.engine, 'gallery-dl')
+  assert.equal(ttPhoto.kind, 'carousel')
+  assert.equal(ttPhoto.allowAudioExtract, true)
+  const pin = routeUrl('https://pin.it/xyz123')
+  assert.equal(pin.engine, 'hybrid')
+  assert.equal(pin.kind, 'pin')
+  const pinBoard = routeUrl('https://www.pinterest.com/user/my-board/')
+  assert.equal(pinBoard.engine, 'gallery-dl')
+  assert.equal(pinBoard.kind, 'album')
+
+  const ttChoices = buildGalleryChoices(ttPhoto, t('ru'))
+  assert.equal(ttChoices.some(c => c.id === 'gallery-all'), true)
+  assert.equal(ttChoices.some(c => c.id === 'gallery-audio'), true)
+  assert.equal(extractSafeFolderSlug('https://www.tiktok.com/@user/photo/777'), 'tiktok-777')
+})
+
+test('extracts TikTok slideshow images and audio from embedded JSON', () => {
+  const universalHtml = `<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+    __DEFAULT_SCOPE__: {
+      'webapp.video-detail': {
+        itemInfo: {
+          itemStruct: {
+            desc: 'Test Slides',
+            imagePost: {
+              images: [
+                {imageURL: {urlList: ['https://cdn.example.com/01.webp']}},
+                {urlList: ['https://cdn.example.com/02.jpg']},
+              ],
+            },
+            music: {playUrl: 'https://cdn.example.com/sound.mp3'},
+          },
+        },
+      },
+    },
+  })}</script></html>`
+  const parsed = extractTikTokSlidesFromHtml(universalHtml)
+  assert.ok(parsed)
+  assert.equal(parsed.title, 'Test Slides')
+  assert.deepEqual(parsed.images, ['https://cdn.example.com/01.webp', 'https://cdn.example.com/02.jpg'])
+  assert.equal(parsed.audioUrl, 'https://cdn.example.com/sound.mp3')
+
+  assert.equal(extractTikTokSlidesFromHtml('<html>no json here</html>'), null)
+})
+
+test('classifies restricted countries, split-tunnel verdicts, and masks IPs', () => {
+  assert.equal(isRestrictedCountry('RU'), true)
+  assert.equal(isRestrictedCountry('ir'), true)
+  assert.equal(isRestrictedCountry('CN'), true)
+  assert.equal(isRestrictedCountry('HU'), false)
+  assert.equal(isRestrictedCountry('DE'), false)
+
+  assert.equal(isValidPublicIp('127.0.0.1'), false)
+  assert.equal(isValidPublicIp('198.19.0.1'), false)
+  assert.equal(isValidPublicIp('192.168.1.5'), false)
+  assert.equal(isValidPublicIp('10.0.0.2'), false)
+  assert.equal(isValidPublicIp('185.22.14.99'), true)
+  assert.equal(maskIp('185.22.14.99'), '185.22.*.*')
+  assert.equal(maskIp('2001:db8:85a3::1'), '2001:db8:*')
+
+  const trace = parseCloudflareTrace('ip=185.22.14.99\nloc=DE\ncolo=FRA\n')
+  assert.deepEqual(trace, {ip: '185.22.14.99', country: 'DE'})
+
+  const gVpn = {ip: '185.22.14.99', country: 'DE', source: 'ipwho.is', latencyMs: 120}
+  const rDirect = {ip: '95.174.10.20', country: 'RU', source: 'api.ipgeo.ru', latencyMs: 250}
+  const rSameVpn = {ip: '185.22.14.99', country: 'DE', source: 'api.ipgeo.ru', latencyMs: 300}
+  const gRu = {ip: '95.174.10.20', country: 'RU', source: 'ipwho.is', latencyMs: 200}
+  const gIr = {ip: '2.144.1.2', country: 'IR', source: 'ipwho.is', latencyMs: 200}
+
+  assert.equal(classifyRouting(gVpn, rDirect).status, 'split_ok')
+  assert.equal(classifyRouting(gVpn, rSameVpn).status, 'not_split')
+  assert.equal(classifyRouting(gRu, rDirect).status, 'direct_ru')
+  assert.equal(classifyRouting(gIr, null).status, 'restricted_other')
+  assert.equal(classifyRouting(gVpn, null).status, 'global_only')
+  assert.equal(classifyRouting(null, null).status, 'unavailable')
+})
+
+test('bypasses proxy for RU domains when enabled and proxies global domains', () => {
+  const ruUrls = [
+    'https://vk.com/video-1_2',
+    'https://vkvideo.ru/video-1_2',
+    'https://rutube.ru/video/abc/',
+    'https://ok.ru/video/123',
+    'https://dzen.ru/video/watch/123',
+    'https://my.mail.ru/mail/a/video/1/2.html',
+    'https://1tv.ru/shows/demo',
+    'https://smotrim.ru/video/123',
+    'https://ntv.ru/video/123/',
+    'https://pikabu.ru/story/x',
+    'https://yandex.ru/video/preview/1',
+    'https://disk.yandex.kz/i/abc',
+  ]
+  for (const u of ruUrls) {
+    assert.equal(shouldBypassProxyForUrl(u, true), true, `expected RU bypass for ${u}`)
+    const eff = resolveEffectiveProxy(u, 'http://127.0.0.1:10808', true)
+    assert.equal(eff.mode, 'direct-bypass')
+    assert.deepEqual(eff.args, ['--proxy', ''])
+    assert.equal(eff.stripEnv, true)
+  }
+
+  assert.equal(isRuDomain('youtube.com'), false)
+  assert.equal(shouldBypassProxyForUrl('https://youtu.be/abc', true), false)
+  assert.equal(shouldBypassProxyForUrl('https://www.instagram.com/p/abc/', true), false)
+  assert.equal(shouldBypassProxyForUrl('https://www.tiktok.com/@u/photo/1', true), false)
+  assert.equal(shouldBypassProxyForUrl('https://pin.it/abc', true), false)
+
+  const ytEff = resolveEffectiveProxy('https://youtu.be/abc', 'http://127.0.0.1:10808', true)
+  assert.equal(ytEff.mode, 'proxy')
+  assert.deepEqual(ytEff.args, ['--proxy', 'http://127.0.0.1:10808'])
+  assert.equal(ytEff.stripEnv, false)
+
+  const ruWithBypassOff = resolveEffectiveProxy('https://vk.com/video-1_2', 'http://127.0.0.1:10808', false)
+  assert.equal(ruWithBypassOff.mode, 'proxy')
+})
+
+test('compares release versions for background update check', () => {
+  assert.equal(isNewerVersion('3.0.0', 'v3.0.1'), true)
+  assert.equal(isNewerVersion('3.0.0', '3.1.0'), true)
+  assert.equal(isNewerVersion('3.0.0', '4.0.0'), true)
+  assert.equal(isNewerVersion('3.0.0', 'v3.0.0'), false)
+  assert.equal(isNewerVersion('3.1.0', '3.0.9'), false)
+})
+
 test('auto-discovers and validates Netscape cookies without exposing values', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vkdw-test-'))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jsdw-test-'))
   try {
     const valid = path.join(tmp, 'vk_cookies.txt')
     fs.writeFileSync(valid, '# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tTRUE\t2000000000\tsid\tdummy\n')
@@ -87,12 +257,21 @@ test('auto-discovers and validates Netscape cookies without exposing values', ()
   }
 })
 
-test('translates VK auth, browser locked, and network errors into human hints', () => {
+test('translates auth, geo, DRM, outdated extractor, photo-only, and network errors', () => {
   const ru = t('ru')
   const en = t('en')
   assert.match(translateYtDlpError('This video is only available for registered users', ru), /vk_cookies\.txt/)
-  assert.match(translateYtDlpError('Could not copy Chrome cookie database', ru), /закройте браузер/i)
+  assert.match(translateYtDlpError('Could not copy Chrome cookie database', ru), /закройте Chrome\/Edge/i)
   assert.match(translateYtDlpError('HTTP Error 403: Forbidden', en), /cookies expired/i)
+  assert.match(translateYtDlpError('This content is DRM protected (widevine)', ru), /Кинопоиск/i)
+  assert.match(translateYtDlpError('HTTP Error 451: Unavailable For Legal Reasons', en), /Regional restriction/i)
+  assert.match(
+    translateYtDlpError('the JSON object must be str, bytes or bytearray, not dict', ru),
+    /ok\.ru/i,
+  )
+  assert.match(translateYtDlpError('No video could be found in this post', ru), /gallery-dl/i)
+  assert.match(translateYtDlpError('HTTP Error 429: Too Many Requests', en), /429/)
+  assert.match(translateYtDlpError('Unsupported URL: https://pikabu.ru/story/123', ru), /Pikabu/i)
   assert.match(translateYtDlpError('Connection timed out', en), /proxy/i)
 })
 
@@ -118,11 +297,18 @@ test('builds road, best, audio presets and manual choices with sizes', () => {
   assert.match(choices[2]!.label, /audio only/)
 })
 
-test('cycles theme modes accurately', () => {
-  assert.equal(isThemeMode('auto'), true)
+test('cycles all six theme modes including Anton skins', () => {
+  assert.deepEqual([...THEME_MODES], ['auto', 'light', 'dark', 'genshin', 'cyberpunk', 'rdr'])
+  assert.equal(isThemeMode('genshin'), true)
+  assert.equal(isThemeMode('cyberpunk'), true)
+  assert.equal(isThemeMode('rdr'), true)
   assert.equal(nextThemeMode('auto'), 'light')
   assert.equal(nextThemeMode('light'), 'dark')
-  assert.equal(nextThemeMode('dark'), 'auto')
+  assert.equal(nextThemeMode('dark'), 'genshin')
+  assert.equal(nextThemeMode('genshin'), 'cyberpunk')
+  assert.equal(nextThemeMode('cyberpunk'), 'rdr')
+  assert.equal(nextThemeMode('rdr'), 'auto')
   assert.equal(themeFor('dark').background, '#18181b')
   assert.equal(themeFor('light').background, '#ffffff')
+  assert.equal(themeFor('cyberpunk').background, '#0b0c15')
 })

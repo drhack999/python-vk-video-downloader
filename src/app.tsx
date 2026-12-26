@@ -7,6 +7,7 @@ import Spinner from 'ink-spinner'
 import {FramedInput} from './components/framed-input.js'
 import {FullScreen} from './components/fullscreen.js'
 import {Logo} from './components/logo.js'
+import {NetworkPanel} from './components/network-panel.js'
 import {Panel} from './components/panel.js'
 import {ProgressBar} from './components/progress-bar.js'
 import {presetShortLabel, QueuePanel, type QueueEntry} from './components/queue-panel.js'
@@ -20,8 +21,13 @@ import {ensureDir, PRESET_MODES, saveConfig, type AppConfig, type PresetMode} fr
 import {findAutoCookiesFile, resolveCookies} from './lib/cookies.js'
 import {translateYtDlpError} from './lib/errors.js'
 import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, truncate, wrapText} from './lib/format.js'
+import {downloadWithGalleryDl, ensureGalleryDl} from './lib/gallerydl.js'
 import {addToHistory, loadHistory} from './lib/history.js'
+import {diagnoseNetwork, type NetworkReport} from './lib/network.js'
 import {detectPlatform, extractUrls, isProbablyUrl, looksLikePlaylist, type Platform} from './lib/platforms.js'
+import {buildGalleryChoices, isNoVideoError, routeUrl, type GalleryChoice, type MediaRoute} from './lib/router.js'
+import {downloadTikTokSlideshowFallback} from './lib/tiktok-photo.js'
+import {checkForUpdates, type UpdateInfo} from './lib/update.js'
 import {useMouseClick} from './lib/use-mouse-click.js'
 import {
   buildChoices,
@@ -50,7 +56,7 @@ function ChoiceIndicator({isSelected}: IndicatorProps) {
   const theme = useTheme()
   return (
     <Box marginRight={1}>
-      <Text color={theme.accent ?? theme.primary}>{isSelected ? '❯' : ' '}</Text>
+      <Text color={theme.accent ?? theme.primary}>{isSelected ? theme.icons.active : ' '}</Text>
     </Box>
   )
 }
@@ -71,6 +77,13 @@ function choiceGlyph(choice: DownloadChoice): string {
   return '▶ '
 }
 
+function galleryChoiceGlyph(choice: GalleryChoice): string {
+  if (choice.id === 'gallery-all') return '◆ '
+  if (choice.id === 'gallery-mixed') return '▸ '
+  if (choice.id === 'gallery-audio') return '♪ '
+  return '▶ '
+}
+
 function formatMeta(progress: DownloadProgress, dict: Strings): string {
   const part = progress.totalParts > 1 ? dict.partLabel(progress.part + 1, progress.totalParts) : ''
   const speed = progress.speed ? formatSpeed(progress.speed) : ''
@@ -85,6 +98,26 @@ function indeterminateMeta(progress: DownloadProgress, dict: Strings): string {
   return `${part}${bytes.padStart(8)}  ${speed.padEnd(10)}`
 }
 
+function compactNetBadge(report: NetworkReport | null, loading: boolean, dict: Strings): {text: string; colorKey: 'ok' | 'warn' | 'err' | 'gray'} {
+  if (loading && !report) return {text: dict.netChecking, colorKey: 'gray'}
+  if (!report) return {text: dict.netBadgeOffline, colorKey: 'gray'}
+  const g = report.global?.country ?? '??'
+  const r = report.ru?.country ?? '??'
+  if (report.verdict.status === 'split_ok') return {text: dict.netBadgeSplitOk(g, r), colorKey: 'ok'}
+  if (report.verdict.status === 'not_split') return {text: dict.netBadgeNotSplit(g), colorKey: 'warn'}
+  if (report.verdict.status === 'direct_ru') return {text: dict.netBadgeDirectRu(g), colorKey: 'warn'}
+  if (report.verdict.status === 'restricted_other') return {text: dict.netBadgeDirectRu(g), colorKey: 'err'}
+  if (report.verdict.status === 'global_only') return {text: dict.netBadgeGlobalOnly(g), colorKey: 'warn'}
+  return {text: dict.netBadgeOffline, colorKey: 'err'}
+}
+
+function galleryHintFor(route: MediaRoute, dict: Strings): string {
+  if (route.platform.key === 'pinterest') return dict.galleryHintPinterest
+  if (route.platform.key === 'instagram') return dict.galleryHintInstagram
+  if (route.platform.key === 'tiktok') return dict.galleryHintTikTok
+  return dict.galleryHintVkAlbum
+}
+
 export type Outcome = {filepaths: string[]}
 
 type Phase =
@@ -92,6 +125,13 @@ type Phase =
   | {name: 'probing'; status: string}
   | {name: 'playlist'; url: string; entries: Array<{url: string; title?: string}>}
   | {name: 'picking'; subview: 'presets' | 'formats'}
+  | {name: 'gallery-picking'; route: MediaRoute}
+  | {
+      name: 'gallery-downloading'
+      label: string
+      count: number
+      status?: string
+    }
   | {
       name: 'downloading'
       choice: DownloadChoice
@@ -118,9 +158,10 @@ type Phase =
       saved: string[]
       failed: Array<{url: string; error: string}>
     }
-  | {name: 'done'; filepath: string}
+  | {name: 'done'; filepath: string; count?: number}
   | {name: 'error'; message: string}
   | {name: 'settings'}
+  | {name: 'network'; returnTo: 'input' | 'settings' | 'queue'}
 
 let queueSeq = 1
 function makeQueueEntries(urls: Array<string | {url: string; title?: string}>): QueueEntry[] {
@@ -218,6 +259,9 @@ function AppContent({
   const [choices, setChoices] = useState<DownloadChoice[]>([])
   const [queue, setQueue] = useState<QueueEntry[]>(() => (initialUrls.length > 1 ? makeQueueEntries(initialUrls) : []))
   const [queueInputMode, setQueueInputMode] = useState(false)
+  const [netReport, setNetReport] = useState<NetworkReport | null>(null)
+  const [netLoading, setNetLoading] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | undefined>()
 
   const [phase, setPhase] = useState<Phase>(() => {
     if (initialUrls.length > 1) return {name: 'queue'}
@@ -226,6 +270,7 @@ function AppContent({
   })
 
   const ytdlpRef = useRef('')
+  const galleryDlRef = useRef('')
   const ffmpegRef = useRef<string | undefined>(undefined)
   const ffmpegCheckedRef = useRef(false)
   const infoJsonRef = useRef<string | undefined>(undefined)
@@ -237,16 +282,41 @@ function AppContent({
   const resolvedCookies = useMemo(() => resolveCookies(config, {appDir}), [config, appDir, phase.name])
 
   const columns = stdout?.columns && stdout.columns > 0 ? stdout.columns : 80
-  const boxWidth = Math.max(24, Math.min(64, columns - 16))
-  const contentWidth = Math.max(40, Math.min(columns - 4, 80))
+  const boxWidth = Math.max(24, Math.min(66, columns - 16))
+  const contentWidth = Math.max(40, Math.min(columns - 4, 82))
 
+  const refreshNetwork = useCallback(() => {
+    setNetLoading(true)
+    void diagnoseNetwork()
+      .then(report => setNetReport(report))
+      .catch(() => setNetReport(null))
+      .finally(() => setNetLoading(false))
+  }, [])
+
+  // Non-blocking background startup checks: clipboard, network routing, and release updates
   useEffect(() => {
-    if (initialUrls.length > 0 || !process.stdout.isTTY) return
+    if (!process.stdout.isTTY) return
     let active = true
-    void readClipboardAsync().then(raw => {
-      if (!active || !raw) return
-      const urls = extractUrls(raw)
-      if (urls.length > 0) setClipboardUrls(urls)
+    if (initialUrls.length === 0) {
+      void readClipboardAsync().then(raw => {
+        if (!active || !raw) return
+        const urls = extractUrls(raw)
+        if (urls.length > 0) setClipboardUrls(urls)
+      })
+    }
+    setNetLoading(true)
+    void diagnoseNetwork()
+      .then(report => {
+        if (active) setNetReport(report)
+      })
+      .catch(() => {
+        if (active) setNetReport(null)
+      })
+      .finally(() => {
+        if (active) setNetLoading(false)
+      })
+    void checkForUpdates().then(res => {
+      if (active && res?.hasUpdate) setUpdateInfo(res)
     })
     return () => {
       active = false
@@ -260,6 +330,193 @@ function AppContent({
     ffmpegCheckedRef.current = true
     return found
   }, [])
+
+  const runGalleryDownload = useCallback(
+    async (targetUrl: string, route: MediaRoute, choice: GalleryChoice) => {
+      const controller = new AbortController()
+      abortRef.current = controller
+      const dirRes = ensureDir(config.outDir)
+      if (!dirRes.ok) {
+        setPhase({name: 'error', message: dict.outDirInvalid})
+        return
+      }
+
+      // Audio-only from TikTok /photo/ or Instagram /p/
+      if (choice.mode === 'audio-only') {
+        if (route.platform.key === 'tiktok') {
+          setPhase({name: 'gallery-downloading', label: choice.label, count: 0, status: dict.galleryFallbackTikTok})
+          try {
+            const res = await downloadTikTokSlideshowFallback(
+              {
+                url: targetUrl,
+                outDir: dirRes.resolved,
+                proxy: config.proxy,
+                bypassRuProxy: config.bypassRuProxy,
+                includeAudio: true,
+              },
+              {onProgress: count => setPhase({name: 'gallery-downloading', label: choice.label, count})},
+              controller.signal,
+            )
+            const audio = res.files.find(f => f.endsWith('.mp3')) ?? res.folder
+            onOutcome({filepaths: [audio]})
+            setHistory(addToHistory(targetUrl))
+            setPhase({name: 'done', filepath: audio, count: res.files.length})
+            return
+          } catch {
+            // Fall through to yt-dlp audio extraction
+          }
+        }
+        try {
+          const ytdlp =
+            ytdlpRef.current ||
+            (await ensureYtDlp(status => setPhase({name: 'probing', status}), dict.fetchingYtDlp, controller.signal))
+          ytdlpRef.current = ytdlp
+          const ffmpegLocation = await getFfmpeg()
+          const audioChoice = buildPresetChoice('audio', dict)
+          setPhase({name: 'downloading', choice: audioChoice, processing: false})
+          const filepath = await download(
+            {
+              ytdlp,
+              ffmpegLocation,
+              url: targetUrl,
+              choice: audioChoice,
+              outDir: dirRes.resolved,
+              cookieArgs: resolvedCookies.args,
+              proxy: config.proxy,
+              bypassRuProxy: config.bypassRuProxy,
+            },
+            {
+              onProgress: progress =>
+                setPhase(prev => (prev.name === 'downloading' ? {...prev, progress, processing: false} : prev)),
+              onProcessing: () => setPhase(prev => (prev.name === 'downloading' ? {...prev, processing: true} : prev)),
+            },
+            controller.signal,
+          )
+          onOutcome({filepaths: [filepath]})
+          setHistory(addToHistory(targetUrl))
+          setPhase({name: 'done', filepath})
+        } catch (err) {
+          if (controller.signal.aborted) return
+          setPhase({name: 'error', message: translateYtDlpError(err instanceof Error ? err.message : String(err), dict)})
+        }
+        return
+      }
+
+      // Video-best from hybrid routes (Pinterest pin / Instagram /p/)
+      if (choice.mode === 'video-best') {
+        try {
+          const ytdlp =
+            ytdlpRef.current ||
+            (await ensureYtDlp(status => setPhase({name: 'probing', status}), dict.fetchingYtDlp, controller.signal))
+          ytdlpRef.current = ytdlp
+          const ffmpegLocation = await getFfmpeg()
+          const bestChoice = buildPresetChoice('best', dict)
+          setPhase({name: 'downloading', choice: bestChoice, processing: false})
+          const filepath = await download(
+            {
+              ytdlp,
+              ffmpegLocation,
+              url: targetUrl,
+              choice: bestChoice,
+              outDir: dirRes.resolved,
+              cookieArgs: resolvedCookies.args,
+              proxy: config.proxy,
+              bypassRuProxy: config.bypassRuProxy,
+            },
+            {
+              onProgress: progress =>
+                setPhase(prev => (prev.name === 'downloading' ? {...prev, progress, processing: false} : prev)),
+              onProcessing: () => setPhase(prev => (prev.name === 'downloading' ? {...prev, processing: true} : prev)),
+            },
+            controller.signal,
+          )
+          onOutcome({filepaths: [filepath]})
+          setHistory(addToHistory(targetUrl))
+          setPhase({name: 'done', filepath})
+          return
+        } catch (err) {
+          if (controller.signal.aborted) return
+          const msg = err instanceof Error ? err.message : String(err)
+          if (!isNoVideoError(msg)) {
+            setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
+            return
+          }
+          // Photo-only post: transparently fall through to gallery-dl below
+        }
+      }
+
+      setPhase({name: 'gallery-downloading', label: choice.label, count: 0})
+      try {
+        const galleryDl =
+          galleryDlRef.current ||
+          (await ensureGalleryDl(
+            status => setPhase({name: 'probing', status}),
+            dict.fetchingGalleryDl,
+            controller.signal,
+          ))
+        galleryDlRef.current = galleryDl
+
+        const result = await downloadWithGalleryDl(
+          {
+            galleryDl,
+            url: targetUrl,
+            outDir: dirRes.resolved,
+            cookieArgs: resolvedCookies.args,
+            proxy: config.proxy,
+            bypassRuProxy: config.bypassRuProxy,
+            includeVideos: choice.mode !== 'gallery-all',
+          },
+          {
+            onProgress: p =>
+              setPhase({name: 'gallery-downloading', label: choice.label, count: p.downloadedCount}),
+          },
+          controller.signal,
+        )
+        onOutcome({filepaths: result.files})
+        setHistory(addToHistory(targetUrl))
+        setPhase({name: 'done', filepath: result.folder, count: result.files.length})
+      } catch (err) {
+        if (controller.signal.aborted) return
+        // Built-in TikTok slideshow JSON fallback when gallery-dl fails
+        if (route.platform.key === 'tiktok') {
+          setPhase({
+            name: 'gallery-downloading',
+            label: choice.label,
+            count: 0,
+            status: dict.galleryFallbackTikTok,
+          })
+          try {
+            const fb = await downloadTikTokSlideshowFallback(
+              {
+                url: targetUrl,
+                outDir: dirRes.resolved,
+                proxy: config.proxy,
+                bypassRuProxy: config.bypassRuProxy,
+                includeAudio: choice.mode !== 'gallery-all',
+              },
+              {
+                onProgress: count =>
+                  setPhase({name: 'gallery-downloading', label: choice.label, count}),
+              },
+              controller.signal,
+            )
+            onOutcome({filepaths: fb.files})
+            setHistory(addToHistory(targetUrl))
+            setPhase({name: 'done', filepath: fb.folder, count: fb.files.length})
+            return
+          } catch (fbErr) {
+            if (controller.signal.aborted) return
+            const msg = fbErr instanceof Error ? fbErr.message : String(fbErr)
+            setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
+            return
+          }
+        }
+        const msg = err instanceof Error ? err.message : String(err)
+        setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
+      }
+    },
+    [config.bypassRuProxy, config.outDir, config.proxy, dict, getFfmpeg, onOutcome, resolvedCookies.args],
+  )
 
   const runSingleDownload = useCallback(
     async (targetUrl: string, choice: DownloadChoice, infoJsonPath?: string) => {
@@ -290,6 +547,7 @@ function AppContent({
           outDir: dirRes.resolved,
           cookieArgs: resolvedCookies.args,
           proxy: config.proxy,
+          bypassRuProxy: config.bypassRuProxy,
         }
         let filepath: string
         if (infoJsonPath) {
@@ -314,15 +572,24 @@ function AppContent({
         setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
       }
     },
-    [config.outDir, config.proxy, dict, getFfmpeg, onOutcome, resolvedCookies.args],
+    [config.bypassRuProxy, config.outDir, config.proxy, dict, getFfmpeg, onOutcome, resolvedCookies.args],
   )
 
   const startProbe = useCallback(
     async (targetUrl: string, skipPlaylistPrompt = false, autoPreset?: PresetMode) => {
+      const route = routeUrl(targetUrl)
+      setUrl(targetUrl)
+      setPlatform(route.platform)
+
+      // Route photo/carousel/album/pin URLs to gallery/hybrid picker right away (instant, no yt-dlp probe failure!)
+      if (!autoPreset && (route.engine === 'gallery-dl' || route.engine === 'hybrid')) {
+        highlightRef.current = 0
+        setPhase({name: 'gallery-picking', route})
+        return
+      }
+
       const controller = new AbortController()
       abortRef.current = controller
-      setUrl(targetUrl)
-      setPlatform(detectPlatform(targetUrl))
       setPhase({name: 'probing', status: dict.warmingUp})
       try {
         const ytdlp =
@@ -337,7 +604,7 @@ function AppContent({
             const entries = await probePlaylist(
               ytdlp,
               targetUrl,
-              {cookieArgs: resolvedCookies.args, proxy: config.proxy},
+              {cookieArgs: resolvedCookies.args, proxy: config.proxy, bypassRuProxy: config.bypassRuProxy},
               controller.signal,
             )
             if (controller.signal.aborted) return
@@ -346,11 +613,19 @@ function AppContent({
               return
             }
           } catch {
-            // Fall through to single-video probe
+            // Fall through to single-item probe
           }
         }
 
         if (autoPreset) {
+          if (route.engine === 'gallery-dl') {
+            await runGalleryDownload(targetUrl, route, {
+              id: autoPreset === 'audio' ? 'gallery-audio' : 'gallery-mixed',
+              label: autoPreset === 'audio' ? dict.galleryAudioOnly : dict.galleryMixedMedia,
+              mode: autoPreset === 'audio' ? 'audio-only' : 'gallery-mixed',
+            })
+            return
+          }
           const choice = buildPresetChoice(autoPreset, dict)
           await runSingleDownload(targetUrl, choice)
           return
@@ -360,7 +635,7 @@ function AppContent({
         const {info: videoInfo, infoJsonPath} = await probe(
           ytdlp,
           targetUrl,
-          {cookieArgs: resolvedCookies.args, proxy: config.proxy},
+          {cookieArgs: resolvedCookies.args, proxy: config.proxy, bypassRuProxy: config.bypassRuProxy},
           controller.signal,
         )
         if (controller.signal.aborted) return
@@ -373,10 +648,16 @@ function AppContent({
       } catch (err) {
         if (controller.signal.aborted) return
         const msg = err instanceof Error ? err.message : String(err)
+        // Auto-fallback to gallery/photo picker if yt-dlp says there is no video on supported platforms
+        if (route.platform.supportsGallery && isNoVideoError(msg)) {
+          highlightRef.current = 0
+          setPhase({name: 'gallery-picking', route: {...route, engine: 'gallery-dl', kind: 'carousel'}})
+          return
+        }
         setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
       }
     },
-    [config.proxy, dict, forcePlaylist, resolvedCookies.args, runSingleDownload],
+    [config.bypassRuProxy, config.proxy, dict, forcePlaylist, resolvedCookies.args, runGalleryDownload, runSingleDownload],
   )
 
   const startBatchDownload = useCallback(
@@ -403,22 +684,6 @@ function AppContent({
         errCount: 0,
       })
 
-      let ytdlp = ytdlpRef.current
-      try {
-        if (!ytdlp) {
-          ytdlp = await ensureYtDlp(
-            status => setPhase({name: 'probing', status}),
-            dict.fetchingYtDlp,
-            controller.signal,
-          )
-          ytdlpRef.current = ytdlp
-        }
-      } catch (err) {
-        if (controller.signal.aborted) return
-        setPhase({name: 'error', message: translateYtDlpError(err instanceof Error ? err.message : String(err), dict)})
-        return
-      }
-
       const ffmpegLocation = await getFfmpeg()
       const saved: string[] = []
       const failed: Array<{url: string; error: string}> = []
@@ -426,39 +691,93 @@ function AppContent({
       for (let i = 0; i < entries.length; i++) {
         if (controller.signal.aborted) break
         const entry = entries[i]!
+        const route = routeUrl(entry.url)
         setPhase({
           name: 'batch-downloading',
           currentIndex: i,
           total: entries.length,
           title: entry.title ?? entry.url,
-          platformLabel: detectPlatform(entry.url).label,
+          platformLabel: route.platform.label,
           preset,
           processing: false,
           okCount: saved.length,
           errCount: failed.length,
         })
         try {
-          const filepath = await download(
-            {
-              ytdlp,
-              ffmpegLocation,
-              url: entry.url,
-              choice,
-              outDir: dirRes.resolved,
-              cookieArgs: resolvedCookies.args,
-              proxy: config.proxy,
-            },
-            {
-              onProgress: progress =>
-                setPhase(prev =>
-                  prev.name === 'batch-downloading' ? {...prev, progress, processing: false} : prev,
-                ),
-              onProcessing: () =>
-                setPhase(prev => (prev.name === 'batch-downloading' ? {...prev, processing: true} : prev)),
-            },
-            controller.signal,
-          )
-          saved.push(filepath)
+          if (route.engine === 'gallery-dl' || (route.engine === 'hybrid' && preset !== 'audio')) {
+            const galleryDl =
+              galleryDlRef.current ||
+              (await ensureGalleryDl(
+                status => setPhase({name: 'probing', status}),
+                dict.fetchingGalleryDl,
+                controller.signal,
+              ))
+            galleryDlRef.current = galleryDl
+            try {
+              const gRes = await downloadWithGalleryDl(
+                {
+                  galleryDl,
+                  url: entry.url,
+                  outDir: dirRes.resolved,
+                  cookieArgs: resolvedCookies.args,
+                  proxy: config.proxy,
+                  bypassRuProxy: config.bypassRuProxy,
+                  includeVideos: true,
+                },
+                {onProgress: () => undefined},
+                controller.signal,
+              )
+              saved.push(gRes.folder)
+            } catch (gErr) {
+              if (route.platform.key === 'tiktok') {
+                const fb = await downloadTikTokSlideshowFallback(
+                  {
+                    url: entry.url,
+                    outDir: dirRes.resolved,
+                    proxy: config.proxy,
+                    bypassRuProxy: config.bypassRuProxy,
+                    includeAudio: true,
+                  },
+                  undefined,
+                  controller.signal,
+                )
+                saved.push(fb.folder)
+              } else {
+                throw gErr
+              }
+            }
+          } else {
+            const ytdlp =
+              ytdlpRef.current ||
+              (await ensureYtDlp(
+                status => setPhase({name: 'probing', status}),
+                dict.fetchingYtDlp,
+                controller.signal,
+              ))
+            ytdlpRef.current = ytdlp
+            const filepath = await download(
+              {
+                ytdlp,
+                ffmpegLocation,
+                url: entry.url,
+                choice,
+                outDir: dirRes.resolved,
+                cookieArgs: resolvedCookies.args,
+                proxy: config.proxy,
+                bypassRuProxy: config.bypassRuProxy,
+              },
+              {
+                onProgress: progress =>
+                  setPhase(prev =>
+                    prev.name === 'batch-downloading' ? {...prev, progress, processing: false} : prev,
+                  ),
+                onProcessing: () =>
+                  setPhase(prev => (prev.name === 'batch-downloading' ? {...prev, processing: true} : prev)),
+              },
+              controller.signal,
+            )
+            saved.push(filepath)
+          }
           setHistory(addToHistory(entry.url))
         } catch (err) {
           if (controller.signal.aborted) return
@@ -472,7 +791,7 @@ function AppContent({
       if (failed.length === 0) setQueue([])
       setPhase({name: 'batch-done', total: entries.length, saved, failed})
     },
-    [config.outDir, config.proxy, config.queuePreset, dict, getFfmpeg, onOutcome, resolvedCookies.args],
+    [config.bypassRuProxy, config.outDir, config.proxy, config.queuePreset, dict, getFfmpeg, onOutcome, resolvedCookies.args],
   )
 
   useEffect(() => {
@@ -511,6 +830,14 @@ function AppContent({
     setPhase({name: 'settings'})
   }, [phase.name, url])
 
+  const openNetwork = useCallback(() => {
+    const returnTo: 'input' | 'settings' | 'queue' =
+      phase.name === 'settings' || phase.name === 'queue' ? phase.name : 'input'
+    if (phase.name === 'error' && url) setUrlInput(url)
+    setPhase({name: 'network', returnTo})
+    if (!netLoading) refreshNetwork()
+  }, [netLoading, phase.name, refreshNetwork, url])
+
   const addUrlsToQueue = useCallback((urls: string[]) => {
     setQueue(prev => {
       const existing = new Set(prev.map(p => p.url))
@@ -535,6 +862,10 @@ function AppContent({
         cycleLang()
         return
       }
+      if (key.ctrl && input === 'n' && (phase.name === 'input' || phase.name === 'error' || phase.name === 'queue')) {
+        openNetwork()
+        return
+      }
       if (key.ctrl && input === 's' && (phase.name === 'input' || phase.name === 'error' || phase.name === 'queue')) {
         openSettings()
         return
@@ -551,9 +882,20 @@ function AppContent({
           } else {
             resetToInput()
           }
-        } else if (phase.name === 'playlist' || phase.name === 'error' || phase.name === 'done' || phase.name === 'batch-done') {
+        } else if (
+          phase.name === 'gallery-picking' ||
+          phase.name === 'playlist' ||
+          phase.name === 'error' ||
+          phase.name === 'done' ||
+          phase.name === 'batch-done'
+        ) {
           resetToInput()
-        } else if (phase.name === 'probing' || phase.name === 'downloading' || phase.name === 'batch-downloading') {
+        } else if (
+          phase.name === 'probing' ||
+          phase.name === 'downloading' ||
+          phase.name === 'gallery-downloading' ||
+          phase.name === 'batch-downloading'
+        ) {
           cancelRun()
         }
       }
@@ -561,7 +903,7 @@ function AppContent({
         resetToInput()
       }
     },
-    {isActive: Boolean(process.stdin.isTTY) && phase.name !== 'settings'},
+    {isActive: Boolean(process.stdin.isTTY) && phase.name !== 'settings' && phase.name !== 'network'},
   )
 
   const handleUrlSubmit = (value: string) => {
@@ -597,6 +939,11 @@ function AppContent({
     ]
   }, [choices, dict, phase, presets])
 
+  const galleryChoices = useMemo(
+    () => (phase.name === 'gallery-picking' ? buildGalleryChoices(phase.route, dict) : []),
+    [dict, phase],
+  )
+
   const handlePick = (item: {value: string}) => {
     if (item.value === 'manual') {
       highlightRef.current = 0
@@ -624,17 +971,23 @@ function AppContent({
     hints = [['↵', dict.hints.go]]
     if (history.length > 0) hints.push(['↑', dict.hints.history])
     hints.push(['^q', `${dict.hints.queue}${queue.length > 0 ? `(${queue.length})` : ''}`])
+    hints.push(['^n', dict.hints.network])
     hints.push(['^s', dict.hints.settings])
-    hints.push(['^t', `${dict.hints.theme}:${config.theme}`])
+    hints.push(['^t', config.theme])
     hints.push(['^l', config.lang.toUpperCase()])
     hints.push(['^c', dict.hints.quit])
-  } else if (phase.name === 'probing' || phase.name === 'downloading' || phase.name === 'batch-downloading') {
+  } else if (
+    phase.name === 'probing' ||
+    phase.name === 'downloading' ||
+    phase.name === 'gallery-downloading' ||
+    phase.name === 'batch-downloading'
+  ) {
     hints = [
       ['esc', dict.hints.cancel],
       ['^t', `${dict.hints.theme}:${config.theme}`],
       ['^c', dict.hints.quit],
     ]
-  } else if (phase.name === 'picking' || phase.name === 'playlist') {
+  } else if (phase.name === 'picking' || phase.name === 'gallery-picking' || phase.name === 'playlist') {
     hints = [
       ['↑↓', dict.hints.choose],
       ['↵', dict.hints.go],
@@ -649,6 +1002,15 @@ function AppContent({
       ['a', '+url'],
       ['d', dict.hints.remove],
       ['x', dict.hints.clear],
+      ['^n', dict.hints.network],
+      ['esc', dict.hints.back],
+      ['^c', dict.hints.quit],
+    ]
+  } else if (phase.name === 'network') {
+    hints = [
+      ['r', dict.hints.refresh],
+      ['v', dict.hints.revealIp],
+      ['s', dict.hints.settings],
       ['esc', dict.hints.back],
       ['^c', dict.hints.quit],
     ]
@@ -662,6 +1024,7 @@ function AppContent({
   } else if (phase.name === 'error') {
     hints = [
       ['↵', dict.hints.retry],
+      ['^n', dict.hints.network],
       ['^s', dict.hints.settings],
       ['^t', `${dict.hints.theme}:${config.theme}`],
       ['^c', dict.hints.quit],
@@ -673,6 +1036,8 @@ function AppContent({
     ]
   }
 
+  const activeTagline = theme.tagline ? theme.tagline[config.lang] : dict.tagline
+
   const clickTargets: ClickTarget[] = []
   if (phase.name === 'input') {
     clickTargets.push({match: `  ${dict.goButton}  `, padY: 1, action: () => handleUrlSubmit(urlInput)})
@@ -680,6 +1045,14 @@ function AppContent({
   if (phase.name === 'picking') {
     for (const item of pickingItems) {
       clickTargets.push({match: item.label, action: () => handlePick(item)})
+    }
+  }
+  if (phase.name === 'gallery-picking') {
+    for (const item of galleryChoices) {
+      clickTargets.push({
+        match: `${galleryChoiceGlyph(item)}${item.label}`,
+        action: () => void runGalleryDownload(url, phase.route, item),
+      })
     }
   }
   if (phase.name === 'done' || phase.name === 'batch-done') {
@@ -695,10 +1068,14 @@ function AppContent({
     else if (key === '^t') action = cycleTheme
     else if (key === '^l') action = cycleLang
     else if (key === '^s') action = openSettings
+    else if (key === '^n') action = openNetwork
     else if (key === '^q') action = openQueue
     else if (key === 'esc') {
       action =
-        phase.name === 'probing' || phase.name === 'downloading' || phase.name === 'batch-downloading'
+        phase.name === 'probing' ||
+        phase.name === 'downloading' ||
+        phase.name === 'gallery-downloading' ||
+        phase.name === 'batch-downloading'
           ? cancelRun
           : phase.name === 'picking' && phase.subview === 'formats'
             ? () => setPhase({name: 'picking', subview: 'presets'})
@@ -711,6 +1088,9 @@ function AppContent({
       else if (phase.name === 'picking') {
         const picked = pickingItems[highlightRef.current]
         if (picked) action = () => handlePick(picked)
+      } else if (phase.name === 'gallery-picking') {
+        const picked = galleryChoices[highlightRef.current]
+        if (picked) action = () => void runGalleryDownload(url, phase.route, picked)
       }
     }
     if (action) clickTargets.push({match: `${key} ${label}`, action})
@@ -718,11 +1098,16 @@ function AppContent({
 
   useMouseClick(
     (x, y) => {
-      const taglineRow = findFrameRow(dict.tagline)
+      const taglineRow = findFrameRow(activeTagline)
       if (taglineRow > 3 && y - 1 >= taglineRow - 4 && y - 1 <= taglineRow - 2) {
         const span = frameRowSpan(y - 1)
         if (span && x >= span[0] - 1 && x <= span[1] + 1) {
-          if (phase.name === 'probing' || phase.name === 'downloading' || phase.name === 'batch-downloading') {
+          if (
+            phase.name === 'probing' ||
+            phase.name === 'downloading' ||
+            phase.name === 'gallery-downloading' ||
+            phase.name === 'batch-downloading'
+          ) {
             cancelRun()
           } else if (phase.name !== 'input') {
             resetToInput()
@@ -747,11 +1132,21 @@ function AppContent({
     return dict.cookiesNone
   })()
 
+  const netBadge = compactNetBadge(netReport, netLoading, dict)
+  const netBadgeColor =
+    netBadge.colorKey === 'ok'
+      ? theme.ok
+      : netBadge.colorKey === 'warn'
+        ? theme.warn
+        : netBadge.colorKey === 'err'
+          ? theme.err
+          : theme.gray
+
   return (
     <FullScreen>
       <Logo />
       <Gap />
-      <Text color={theme.primary}>{dict.tagline}</Text>
+      <Text color={theme.primary}>{activeTagline}</Text>
       <Text color={theme.gray} dimColor={theme.dimSecondary}>{dict.sites}</Text>
       <Gap />
 
@@ -780,7 +1175,7 @@ function AppContent({
           </FramedInput>
           <Gap />
           {phase.warning ? (
-            <Text color={theme.warn}>{`✗ ${phase.warning}`}</Text>
+            <Text color={theme.warn}>{`${theme.icons.err} ${phase.warning}`}</Text>
           ) : clipboardOffered ? (
             <Text color={theme.accent ?? theme.primary}>
               {clipboardUrls.length > 1 ? dict.clipboardMulti(clipboardUrls.length) : dict.clipboardSingle}
@@ -788,10 +1183,19 @@ function AppContent({
           ) : clipboardAccepted ? (
             <Text color={theme.gray} dimColor={theme.dimSecondary}>{dict.clipboardAccepted}</Text>
           ) : (
-            <Text color={theme.gray} dimColor={theme.dimSecondary}>
-              {`${dict.folderBadge}: ${shortenPath(config.outDir, os.homedir(), 28)}  ·  ${dict.cookiesBadge}: ${cookiesStatusText}${config.proxy ? `  ·  ${dict.proxyBadge}: on` : ''}`}
+            <Text>
+              <Text color={theme.gray} dimColor={theme.dimSecondary}>
+                {`${dict.folderBadge}: ${shortenPath(config.outDir, os.homedir(), 22)}  ·  ${dict.cookiesBadge}: ${cookiesStatusText}  ·  ${dict.netBadgeLabel}: `}
+              </Text>
+              <Text color={netBadgeColor}>{netBadge.text}</Text>
+              {config.proxy ? (
+                <Text color={theme.gray} dimColor={theme.dimSecondary}>{`  ·  ${dict.proxyBadge}: on`}</Text>
+              ) : null}
             </Text>
           )}
+          {updateInfo?.hasUpdate ? (
+            <Text color={theme.accent ?? theme.primary}>{dict.updateAvailable(updateInfo.latestVersion)}</Text>
+          ) : null}
         </Box>
       )}
 
@@ -833,6 +1237,55 @@ function AppContent({
         </Box>
       )}
 
+      {phase.name === 'gallery-picking' && (
+        <Box width={contentWidth}>
+          <Box flexDirection="column" flexGrow={1} flexBasis={0} paddingTop={1} paddingRight={3}>
+            <Text bold color={theme.primary}>{`[${phase.route.platform.glyph}] ${phase.route.platform.label}`}</Text>
+            <Text color={theme.gray} dimColor={theme.dimSecondary}>{truncate(url, Math.max(18, contentWidth - 46))}</Text>
+            <Gap />
+            {wrapText(galleryHintFor(phase.route, dict), Math.max(16, contentWidth - 46)).map((line, idx) => (
+              <Text key={idx} color={theme.gray} dimColor={theme.dimSecondary}>{line}</Text>
+            ))}
+            {resolvedCookies.filePath || resolvedCookies.browser ? (
+              <Text color={theme.gray} dimColor={theme.dimSecondary}>
+                {`${dict.cookiesBadge}: ${cookiesStatusText}`}
+              </Text>
+            ) : null}
+          </Box>
+          <Panel title={dict.galleryTitle} width={44}>
+            <SelectInput
+              isFocused={Boolean(process.stdin.isTTY)}
+              indicatorComponent={ChoiceIndicator}
+              itemComponent={ChoiceItem}
+              items={galleryChoices.map(c => ({key: c.id, value: c.id, label: `${galleryChoiceGlyph(c)}${c.label}`}))}
+              onSelect={item => {
+                const picked = galleryChoices.find(c => c.id === item.value)
+                if (picked) void runGalleryDownload(url, phase.route, picked)
+              }}
+              onHighlight={item => {
+                const idx = galleryChoices.findIndex(c => c.id === item.value)
+                if (idx >= 0) highlightRef.current = idx
+              }}
+            />
+          </Panel>
+        </Box>
+      )}
+
+      {phase.name === 'gallery-downloading' && (
+        <Box flexDirection="column" alignItems="center">
+          <Text color={theme.primary} bold>{`${platform ? `[${platform.glyph}] ${platform.label} · ` : ''}${phase.label}`}</Text>
+          <Gap />
+          <Text>
+            <Text color={theme.accent ?? theme.primary}>
+              <Spinner type="dots" />
+            </Text>
+            <Text color={theme.gray} dimColor={theme.dimSecondary}>
+              {` ${phase.status ?? dict.galleryDownloading(phase.count)}`}
+            </Text>
+          </Text>
+        </Box>
+      )}
+
       {phase.name === 'picking' && platform && (
         <Box width={contentWidth}>
           <Box flexDirection="column" flexGrow={1} flexBasis={0} paddingTop={1} paddingRight={3}>
@@ -861,8 +1314,8 @@ function AppContent({
               itemComponent={ChoiceItem}
               items={pickingItems}
               onSelect={handlePick}
-              onHighlight={(_item) => {
-                const idx = pickingItems.findIndex(i => i.value === _item.value)
+              onHighlight={item => {
+                const idx = pickingItems.findIndex(i => i.value === item.value)
                 if (idx >= 0) highlightRef.current = idx
               }}
             />
@@ -944,7 +1397,13 @@ function AppContent({
           <Text color={theme.primary} bold>
             {`${dict.queueProgress(phase.currentIndex + 1, phase.total)}  ·  ${presetShortLabel(phase.preset, dict)}`}
           </Text>
-          <ProgressBar percent={(phase.currentIndex + (phase.progress?.totalBytes ? phase.progress.downloadedBytes / phase.progress.totalBytes : 0)) / phase.total} width={34} />
+          <ProgressBar
+            percent={
+              (phase.currentIndex + (phase.progress?.totalBytes ? phase.progress.downloadedBytes / phase.progress.totalBytes : 0)) /
+              phase.total
+            }
+            width={34}
+          />
           <Gap />
           <Text color={theme.gray} dimColor={theme.dimSecondary}>
             {`[${phase.platformLabel}] ${truncate(phase.title, 48)}`}
@@ -972,7 +1431,7 @@ function AppContent({
           )}
           <Gap />
           <Text color={theme.gray} dimColor={theme.dimSecondary}>
-            {`✓ ${phase.okCount}   ✗ ${phase.errCount}`}
+            {`${theme.icons.ok} ${phase.okCount}   ${theme.icons.err} ${phase.errCount}`}
           </Text>
         </Box>
       )}
@@ -984,7 +1443,7 @@ function AppContent({
           </Text>
           {phase.saved.slice(0, 5).map((file, idx) => (
             <Text key={idx} color={theme.gray} dimColor={theme.dimSecondary}>
-              {`✓ ${shortenPath(file, os.homedir(), 62)}`}
+              {`${theme.icons.ok} ${shortenPath(file, os.homedir(), 62)}`}
             </Text>
           ))}
           {phase.saved.length > 5 ? (
@@ -1000,8 +1459,8 @@ function AppContent({
           ) : null}
           <Gap />
           <Box
-            borderStyle="round"
-            borderColor={theme.gray}
+            borderStyle={theme.borderStyle}
+            borderColor={theme.borderColor ?? theme.gray}
             borderDimColor={theme.dimSecondary}
             borderBackgroundColor={theme.background}
             paddingX={3}
@@ -1014,7 +1473,9 @@ function AppContent({
       {phase.name === 'done' && (
         <Box flexDirection="column" alignItems="center">
           <Text>
-            <Text bold color={theme.ok}>{dict.doneHeading}</Text>
+            <Text bold color={theme.ok}>
+              {phase.count && phase.count > 1 ? dict.galleryDoneHeading(phase.count) : dict.doneHeading}
+            </Text>
             <Text color={theme.primary}>{dict.doneFileIn}</Text>
           </Text>
           <Text color={theme.gray} dimColor={theme.dimSecondary}>
@@ -1022,8 +1483,8 @@ function AppContent({
           </Text>
           <Gap />
           <Box
-            borderStyle="round"
-            borderColor={theme.gray}
+            borderStyle={theme.borderStyle}
+            borderColor={theme.borderColor ?? theme.gray}
             borderDimColor={theme.dimSecondary}
             borderBackgroundColor={theme.background}
             paddingX={3}
@@ -1035,8 +1496,13 @@ function AppContent({
 
       {phase.name === 'error' && (
         <Box flexDirection="column" alignItems="center" width={Math.max(20, Math.min(columns - 6, 72))}>
-          {wrapText(`✗ ${phase.message}`, Math.max(20, Math.min(columns - 8, 68))).map((line, idx) => (
-            <Text key={idx} bold={idx === 0} color={idx === 0 ? theme.err : theme.gray} dimColor={idx > 0 && theme.dimSecondary}>
+          {wrapText(`${theme.icons.err} ${phase.message}`, Math.max(20, Math.min(columns - 8, 68))).map((line, idx) => (
+            <Text
+              key={idx}
+              bold={idx === 0}
+              color={idx === 0 ? theme.err : theme.gray}
+              dimColor={idx > 0 && theme.dimSecondary}
+            >
               {line}
             </Text>
           ))}
@@ -1051,7 +1517,29 @@ function AppContent({
           dict={dict}
           width={contentWidth}
           onUpdate={updateConfig}
+          onOpenNetwork={openNetwork}
           onClose={() => setPhase({name: 'input'})}
+        />
+      )}
+
+      {phase.name === 'network' && (
+        <NetworkPanel
+          report={netReport}
+          loading={netLoading}
+          config={config}
+          dict={dict}
+          width={contentWidth}
+          onRefresh={refreshNetwork}
+          onOpenSettings={() => setPhase({name: 'settings'})}
+          onBack={() =>
+            setPhase(
+              phase.returnTo === 'settings'
+                ? {name: 'settings'}
+                : phase.returnTo === 'queue'
+                  ? {name: 'queue'}
+                  : {name: 'input'},
+            )
+          }
         />
       )}
 
@@ -1071,6 +1559,9 @@ function AppContent({
               ) : undefined
             }
           />
+          {phase.name === 'input' ? (
+            <Text color={theme.gray} dimColor={theme.dimSecondary}>{dict.repoFooter}</Text>
+          ) : null}
         </>
       ) : null}
     </FullScreen>

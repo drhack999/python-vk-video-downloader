@@ -6,10 +6,10 @@ import path from 'node:path'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import type {Strings} from '../i18n.js'
-import type {PresetMode} from './config.js'
+import {APP_BIN_DIR, LEGACY_BIN_DIR, type PresetMode} from './config.js'
 import {formatBytes} from './format.js'
+import {resolveEffectiveProxy, stripProxyEnv} from './network.js'
 
-const BIN_DIR = path.join(os.homedir(), '.vk-video-downloader', 'bin')
 const RELEASE_BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
 
 function ytDlpAssetName(): string {
@@ -32,21 +32,35 @@ function commandWorks(cmd: string, args: string[]): Promise<boolean> {
   })
 }
 
-export async function ensureYtDlp(onStatus: (message: string) => void, fetchingText: string, signal?: AbortSignal): Promise<string> {
-  if (await commandWorks('yt-dlp', ['--version'])) return 'yt-dlp'
+export async function findExistingYtDlp(): Promise<string | undefined> {
+  const localExe = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+  const candidates = [
+    path.join(path.dirname(process.execPath), 'bin', localExe),
+    path.join(path.dirname(process.execPath), localExe),
+    path.join(process.cwd(), 'bin', localExe),
+    path.join(APP_BIN_DIR, localExe),
+    path.join(LEGACY_BIN_DIR, localExe),
+    'yt-dlp',
+  ]
+  for (const candidate of candidates) {
+    if (await commandWorks(candidate, ['--version'])) return candidate
+  }
+  return undefined
+}
+
+export async function ensureYtDlp(
+  onStatus: (message: string) => void,
+  fetchingText: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const existing = await findExistingYtDlp()
+  if (existing) return existing
 
   const localExe = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
-  const portable = path.join(path.dirname(process.execPath), 'bin', localExe)
-  if (await commandWorks(portable, ['--version'])) return portable
-
-  const adjacent = path.join(path.dirname(process.execPath), localExe)
-  if (await commandWorks(adjacent, ['--version'])) return adjacent
-
-  const cached = path.join(BIN_DIR, localExe)
-  if (await commandWorks(cached, ['--version'])) return cached
+  const cached = path.join(APP_BIN_DIR, localExe)
 
   onStatus(fetchingText)
-  await fs.mkdir(BIN_DIR, {recursive: true})
+  await fs.mkdir(APP_BIN_DIR, {recursive: true})
 
   const url = `${RELEASE_BASE}/${ytDlpAssetName()}`
   const response = await fetch(url, {signal})
@@ -65,11 +79,14 @@ export async function findFfmpeg(): Promise<string | undefined> {
   if (await commandWorks('ffmpeg', ['-version'])) return undefined
 
   const exeName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-  const portable = path.join(path.dirname(process.execPath), 'bin', exeName)
-  if (await commandWorks(portable, ['-version'])) return portable
-
-  const adjacent = path.join(path.dirname(process.execPath), exeName)
-  if (await commandWorks(adjacent, ['-version'])) return adjacent
+  const candidates = [
+    path.join(path.dirname(process.execPath), 'bin', exeName),
+    path.join(path.dirname(process.execPath), exeName),
+    path.join(process.cwd(), 'bin', exeName),
+  ]
+  for (const candidate of candidates) {
+    if (await commandWorks(candidate, ['-version'])) return candidate
+  }
 
   try {
     const mod = await import('ffmpeg-static')
@@ -108,6 +125,7 @@ type RawFormat = {
 export type ExtraYtDlpOpts = {
   cookieArgs?: string[]
   proxy?: string
+  bypassRuProxy?: boolean
 }
 
 export type ProbeResult = {
@@ -121,11 +139,11 @@ export async function probe(
   extra: ExtraYtDlpOpts = {},
   signal?: AbortSignal,
 ): Promise<ProbeResult> {
-  const args = ['-J', '--no-playlist', '--no-warnings', ...(extra.cookieArgs ?? [])]
-  if (extra.proxy) args.push('--proxy', extra.proxy)
-  args.push(url)
+  const effective = resolveEffectiveProxy(url, extra.proxy, extra.bypassRuProxy ?? true)
+  const env = effective.stripEnv ? stripProxyEnv(process.env) : process.env
+  const args = ['-J', '--no-playlist', '--no-warnings', ...(extra.cookieArgs ?? []), ...effective.args, url]
 
-  const stdout = await runCapture(ytdlp, args, signal)
+  const stdout = await runCapture(ytdlp, args, env, signal)
   let info: VideoInfo
   try {
     info = JSON.parse(stdout) as VideoInfo
@@ -133,7 +151,7 @@ export async function probe(
     throw new Error('Could not parse video info from yt-dlp.')
   }
 
-  const infoJsonPath = path.join(os.tmpdir(), `vkdw-info-${process.pid}-${Date.now()}.json`)
+  const infoJsonPath = path.join(os.tmpdir(), `jsdw-info-${process.pid}-${Date.now()}.json`)
   await fs.writeFile(infoJsonPath, stdout)
   return {info, infoJsonPath}
 }
@@ -144,11 +162,11 @@ export async function probePlaylist(
   extra: ExtraYtDlpOpts = {},
   signal?: AbortSignal,
 ): Promise<Array<{url: string; title?: string}>> {
-  const args = ['--flat-playlist', '-J', '--no-warnings', ...(extra.cookieArgs ?? [])]
-  if (extra.proxy) args.push('--proxy', extra.proxy)
-  args.push(url)
+  const effective = resolveEffectiveProxy(url, extra.proxy, extra.bypassRuProxy ?? true)
+  const env = effective.stripEnv ? stripProxyEnv(process.env) : process.env
+  const args = ['--flat-playlist', '-J', '--no-warnings', ...(extra.cookieArgs ?? []), ...effective.args, url]
 
-  const stdout = await runCapture(ytdlp, args, signal)
+  const stdout = await runCapture(ytdlp, args, env, signal)
   let data: VideoInfo
   try {
     data = JSON.parse(stdout) as VideoInfo
@@ -168,9 +186,9 @@ export async function probePlaylist(
   return items
 }
 
-function runCapture(ytdlp: string, args: string[], signal?: AbortSignal): Promise<string> {
+function runCapture(ytdlp: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(ytdlp, args, {signal, windowsHide: true})
+    const child = spawn(ytdlp, args, {signal, env, windowsHide: true})
     let out = ''
     let stderr = ''
     child.stdout.on('data', chunk => (out += chunk.toString('utf8')))
@@ -341,7 +359,7 @@ export type DownloadHandlers = {
   onProcessing: () => void
 }
 
-const PROGRESS_PREFIX = 'VKDW|'
+const PROGRESS_PREFIX = 'JSDW|'
 const PROGRESS_TEMPLATE = `${PROGRESS_PREFIX}%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s`
 
 let activeChild: ChildProcess | undefined
@@ -357,10 +375,14 @@ export function download(
     outDir: string
     cookieArgs?: string[]
     proxy?: string
+    bypassRuProxy?: boolean
   },
   handlers: DownloadHandlers,
   signal?: AbortSignal,
 ): Promise<string> {
+  const effective = resolveEffectiveProxy(opts.url, opts.proxy, opts.bypassRuProxy ?? true)
+  const env = effective.stripEnv ? stripProxyEnv(process.env) : process.env
+
   const args = [
     ...(opts.infoJsonPath ? ['--load-info-json', opts.infoJsonPath] : [opts.url]),
     ...opts.choice.args,
@@ -377,12 +399,12 @@ export function download(
     '--no-simulate',
     '-o',
     path.join(opts.outDir, '%(title).100s [%(id)s].%(ext)s'),
+    ...effective.args,
   ]
-  if (opts.proxy) args.push('--proxy', opts.proxy)
   if (opts.ffmpegLocation) args.push('--ffmpeg-location', opts.ffmpegLocation)
 
   return new Promise((resolve, reject) => {
-    const child = spawn(opts.ytdlp, args, {signal, windowsHide: true})
+    const child = spawn(opts.ytdlp, args, {signal, env, windowsHide: true})
     activeChild = child
 
     let stderr = ''

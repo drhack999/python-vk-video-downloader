@@ -21,31 +21,34 @@ export function FramedInput({
   const inner = width - 2
   const tail = Math.max(0, inner - title.length - 3)
   const buttonW = button ? frameButtonWidth(button) : 0
-  const fillColor = buttonDim ? theme.gray : theme.primary
+  const fillColor = buttonDim ? theme.gray : theme.accent ?? theme.primary
+  const borderColor = theme.borderColor ?? theme.gray
+  const titleColor = theme.titleColor ?? theme.primary
+  const btnFg = theme.inverseButton ? undefined : theme.dark ?? '#09090b'
   return (
     <Box width={width + buttonW}>
       <Box flexDirection="column" width={width}>
         <Text>
-          <Text color={theme.gray} dimColor={theme.dimSecondary}>{'╭─ '}</Text>
-          <Text color={theme.primary}>{title}</Text>
-          <Text color={theme.gray} dimColor={theme.dimSecondary}>{` ${'─'.repeat(tail)}${button ? '─' : '╮'}`}</Text>
+          <Text color={borderColor} dimColor={theme.dimSecondary}>{'╭─ '}</Text>
+          <Text color={titleColor}>{title}</Text>
+          <Text color={borderColor} dimColor={theme.dimSecondary}>{` ${'─'.repeat(tail)}${button ? '─' : '╮'}`}</Text>
         </Text>
         <Box width={width} height={1} overflow="hidden">
-          <Text color={theme.gray} dimColor={theme.dimSecondary}>{'│ '}</Text>
-          <Text color={theme.accent ?? theme.primary}>{'❯ '}</Text>
+          <Text color={borderColor} dimColor={theme.dimSecondary}>{'│ '}</Text>
+          <Text color={theme.accent ?? theme.primary}>{`${theme.icons.active} `}</Text>
           <Box flexGrow={1} height={1} overflow="hidden">
             {children}
           </Box>
-          {button ? null : <Text color={theme.gray} dimColor={theme.dimSecondary}>{' │'}</Text>}
+          {button ? null : <Text color={borderColor} dimColor={theme.dimSecondary}>{' │'}</Text>}
         </Box>
-        <Text color={theme.gray} dimColor={theme.dimSecondary}>{`╰${'─'.repeat(inner)}${button ? '─' : '╯'}`}</Text>
+        <Text color={borderColor} dimColor={theme.dimSecondary}>{`╰${'─'.repeat(inner)}${button ? '─' : '╯'}`}</Text>
       </Box>
       {button ? (
         <Box flexDirection="column" width={buttonW}>
           <Text bold color={fillColor} dimColor={buttonDim && theme.dimSecondary}>{'▄'.repeat(buttonW)}</Text>
           <Text
             backgroundColor={theme.inverseButton ? undefined : fillColor}
-            color={theme.inverseButton ? undefined : theme.dark}
+            color={btnFg}
             inverse={theme.inverseButton && !buttonDim}
             dimColor={buttonDim && theme.dimSecondary}
             bold

@@ -142,10 +142,10 @@ export function QueuePanel({
             const isSel = !inputMode && realIndex === safeSelected
             const platform = detectPlatform(entry.url)
             const display = entry.title ? entry.title : entry.url.replace(/^https?:\/\//, '')
-            const rowText = `${realIndex + 1}. [${platform.label}] ${truncate(display, panelW - 22)}`
+            const rowText = `${realIndex + 1}. [${platform.glyph}] ${truncate(display, panelW - 18)}`
             return (
               <Text key={entry.id} color={isSel ? theme.primary : theme.gray} bold={isSel} dimColor={!isSel && theme.dimSecondary}>
-                {`${isSel ? '❯' : ' '} ${rowText}`}
+                {`${isSel ? theme.icons.active : ' '} ${rowText}`}
               </Text>
             )
           })
@@ -170,7 +170,7 @@ export function QueuePanel({
         ) : (
           <Box gap={3}>
             <Box
-              borderStyle="round"
+              borderStyle={theme.borderStyle}
               borderColor={theme.accent ?? theme.primary}
               borderBackgroundColor={theme.background}
               paddingX={2}
@@ -178,8 +178,8 @@ export function QueuePanel({
               <Text bold color={theme.primary}>{`↵ ${dict.queueStart}`}</Text>
             </Box>
             <Box
-              borderStyle="round"
-              borderColor={theme.gray}
+              borderStyle={theme.borderStyle}
+              borderColor={theme.borderColor ?? theme.gray}
               borderDimColor={theme.dimSecondary}
               borderBackgroundColor={theme.background}
               paddingX={2}
