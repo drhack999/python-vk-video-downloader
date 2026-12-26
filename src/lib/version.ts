@@ -1,6 +1,6 @@
 export const APP_NAME = 'JS DW'
 export const PKG_NAME = 'js-dw'
-export const VERSION = '3.0.1'
+export const VERSION = '3.0.2'
 export const REPO_SLUG = 'drhack999/js-dw'
 export const REPO_SHORT = `github.com/${REPO_SLUG}`
 export const REPO_URL = `https://${REPO_SHORT}`

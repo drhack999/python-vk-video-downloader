@@ -116,5 +116,5 @@ await waitUntilExit()
 
 if (isTTY) leaveAltScreen()
 for (const file of outcome.filepaths) {
-  console.log(`✓ ${file}`)
+  console.log(`√ ${file}`)
 }

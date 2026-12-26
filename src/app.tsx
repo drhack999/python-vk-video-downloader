@@ -28,7 +28,8 @@ import {downloadInstagramPublicFallback} from './lib/instagram-fallback.js'
 import {diagnoseNetwork, type NetworkReport} from './lib/network.js'
 import {detectPlatform, extractUrls, isProbablyUrl, looksLikePlaylist, type Platform} from './lib/platforms.js'
 import {buildGalleryChoices, cleanMediaUrl, isNoVideoError, routeUrl, type GalleryChoice, type MediaRoute} from './lib/router.js'
-import {clearTaskbarProgress, setTaskbarError, setTaskbarIndeterminate, setTaskbarProgress} from './lib/taskbar.js'
+import {findIconFile} from './lib/shortcut.js'
+import {clearTaskbarProgress, setTaskbarError, setTaskbarIcon, setTaskbarIndeterminate, setTaskbarProgress} from './lib/taskbar.js'
 import {downloadTikTokSlideshowFallback} from './lib/tiktok-photo.js'
 import {checkForUpdates, type UpdateInfo} from './lib/update.js'
 import {useMouseClick} from './lib/use-mouse-click.js'
@@ -74,17 +75,17 @@ function ChoiceItem({isSelected, label}: ItemProps) {
 }
 
 function choiceGlyph(choice: DownloadChoice): string {
-  if (choice.id === 'road') return '◆ '
+  if (choice.id === 'road') return '♦ '
   if (choice.id === 'best') return '▸ '
   if (choice.kind === 'audio') return '♪ '
-  return '▶ '
+  return '► '
 }
 
 function galleryChoiceGlyph(choice: GalleryChoice): string {
-  if (choice.id === 'gallery-all') return '◆ '
+  if (choice.id === 'gallery-all') return '♦ '
   if (choice.id === 'gallery-mixed') return '▸ '
   if (choice.id === 'gallery-audio') return '♪ '
-  return '▶ '
+  return '► '
 }
 
 function formatMeta(progress: DownloadProgress, dict: Strings): string {
@@ -326,7 +327,14 @@ function AppContent({
     }
   }, [initialUrls.length])
 
-  // Mirror active download progress onto Windows Terminal taskbar icon (OSC 9;4, TTY only)
+  // Apply selected icon to the live conhost.exe taskbar window on Windows 11
+  useEffect(() => {
+    if (!process.stdout.isTTY || process.platform !== 'win32') return
+    const iconPath = findIconFile(config.icon, appDir)
+    if (iconPath) setTaskbarIcon(iconPath)
+  }, [appDir, config.icon])
+
+  // Mirror active download progress onto taskbar icon (OSC 9;4 in WT, Win32 ITaskbarList3 in conhost.exe)
   useEffect(() => {
     if (phase.name === 'downloading') {
       if (phase.processing) setTaskbarProgress(100)
@@ -467,7 +475,7 @@ function AppContent({
         } catch (err) {
           if (controller.signal.aborted) return
           const msg = err instanceof Error ? err.message : String(err)
-          if (!isNoVideoError(msg)) {
+          if (!isNoVideoError(msg) && route.platform.key !== 'instagram' && route.platform.key !== 'pinterest') {
             setPhase({name: 'error', message: translateYtDlpError(msg, dict)})
             return
           }
@@ -683,11 +691,22 @@ function AppContent({
         }
 
         if (autoPreset) {
-          if (route.engine === 'gallery-dl') {
+          if (route.engine === 'gallery-dl' || route.engine === 'hybrid') {
+            const mode =
+              autoPreset === 'audio'
+                ? 'audio-only'
+                : route.engine === 'gallery-dl' || route.platform.key === 'instagram'
+                  ? 'gallery-mixed'
+                  : 'video-best'
             await runGalleryDownload(targetUrl, route, {
-              id: autoPreset === 'audio' ? 'gallery-audio' : 'gallery-mixed',
-              label: autoPreset === 'audio' ? dict.galleryAudioOnly : dict.galleryMixedMedia,
-              mode: autoPreset === 'audio' ? 'audio-only' : 'gallery-mixed',
+              id: mode === 'audio-only' ? 'gallery-audio' : mode === 'video-best' ? 'gallery-video' : 'gallery-mixed',
+              label:
+                mode === 'audio-only'
+                  ? dict.galleryAudioOnly
+                  : mode === 'video-best'
+                    ? dict.galleryVideoOnly
+                    : dict.galleryMixedMedia,
+              mode,
             })
             return
           }
@@ -1048,7 +1067,7 @@ function AppContent({
 
   let hints: Array<[string, string]> = []
   if (phase.name === 'input') {
-    hints = [['↵', dict.hints.go]]
+    hints = [['Enter', dict.hints.go]]
     if (history.length > 0) hints.push(['↑', dict.hints.history])
     hints.push(['^q', `${dict.hints.queue}${queue.length > 0 ? `(${queue.length})` : ''}`])
     hints.push(['^n', dict.hints.network])
@@ -1070,14 +1089,14 @@ function AppContent({
   } else if (phase.name === 'picking' || phase.name === 'gallery-picking' || phase.name === 'playlist') {
     hints = [
       ['↑↓', dict.hints.choose],
-      ['↵', dict.hints.go],
+      ['Enter', dict.hints.go],
       ['esc', dict.hints.back],
       ['^t', `${dict.hints.theme}:${config.theme}`],
       ['^c', dict.hints.quit],
     ]
   } else if (phase.name === 'queue') {
     hints = [
-      ['↵', dict.hints.start],
+      ['Enter', dict.hints.start],
       ['p', presetShortLabel(config.queuePreset, dict)],
       ['a', '+url'],
       ['d', dict.hints.remove],
@@ -1097,13 +1116,13 @@ function AppContent({
   } else if (phase.name === 'settings') {
     hints = [
       ['↑↓', dict.hints.choose],
-      ['↵', dict.hints.save],
+      ['Enter', dict.hints.save],
       ['esc', dict.hints.back],
       ['^c', dict.hints.quit],
     ]
   } else if (phase.name === 'error') {
     hints = [
-      ['↵', dict.hints.retry],
+      ['Enter', dict.hints.retry],
       ['^n', dict.hints.network],
       ['^s', dict.hints.settings],
       ['^t', `${dict.hints.theme}:${config.theme}`],
@@ -1111,7 +1130,7 @@ function AppContent({
     ]
   } else {
     hints = [
-      ['↵', dict.hints.go],
+      ['Enter', dict.hints.go],
       ['^c', dict.hints.quit],
     ]
   }
@@ -1139,7 +1158,7 @@ function AppContent({
     clickTargets.push({match: dict.doneLabel, padX: 4, padY: 1, action: resetToInput})
   }
   if (phase.name === 'queue' && !queueInputMode) {
-    clickTargets.push({match: `↵ ${dict.queueStart}`, padX: 2, padY: 1, action: () => void startBatchDownload(queue)})
+    clickTargets.push({match: `Enter ${dict.queueStart}`, padX: 2, padY: 1, action: () => void startBatchDownload(queue)})
     clickTargets.push({match: 'a +url', padX: 2, padY: 1, action: () => setQueueInputMode(true)})
   }
   for (const [key, label] of hints) {
@@ -1160,7 +1179,7 @@ function AppContent({
           : phase.name === 'picking' && phase.subview === 'formats'
             ? () => setPhase({name: 'picking', subview: 'presets'})
             : resetToInput
-    } else if (key === '↵') {
+    } else if (key === 'Enter') {
       if (phase.name === 'input') action = () => handleUrlSubmit(urlInput)
       else if (phase.name === 'error' || phase.name === 'done' || phase.name === 'batch-done') action = resetToInput
       else if (phase.name === 'queue' && !queueInputMode && queue.length > 0)

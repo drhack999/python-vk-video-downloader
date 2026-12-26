@@ -204,6 +204,7 @@ export function isNoVideoError(rawMessage: string): boolean {
     lower.includes('no video could be found') ||
     lower.includes('no video formats found') ||
     lower.includes('there is no video') ||
+    lower.includes('empty media response') ||
     lower.includes('unsupported url')
   )
 }

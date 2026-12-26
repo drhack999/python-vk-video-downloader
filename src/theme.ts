@@ -63,7 +63,7 @@ const DEFAULT_DECOR = {
   borderStyle: 'round' as ThemeBorderStyle,
   titleDecor: {left: '', right: ''},
   progress: {filled: '█', empty: '░'},
-  icons: {ok: '✓', warn: '!', err: '✗', active: '❯'},
+  icons: {ok: '√', warn: '!', err: '×', active: '>'},
 }
 
 const themes: Record<ThemeMode, Theme> = {
@@ -180,12 +180,12 @@ const themes: Record<ThemeMode, Theme> = {
     dimSecondary: false,
     inverseButton: false,
     borderStyle: 'double',
-    titleDecor: {left: '✦ ', right: ' ✦'},
-    progress: {filled: '━', empty: '·', head: '✦'},
-    icons: {ok: '✦', warn: '◈', err: '✧', active: '❖'},
+    titleDecor: {left: '* ', right: ' *'},
+    progress: {filled: '━', empty: '·', head: '*'},
+    icons: {ok: '*', warn: '♦', err: '×', active: '►'},
     tagline: {
-      ru: '✦ Архив Тейвата · Телепортация видео ✦',
-      en: '✦ Teyvat Archive · Video Waypoint ✦',
+      ru: '* Архив Тейвата · Телепортация видео *',
+      en: '* Teyvat Archive · Video Waypoint *',
     },
   },
   cyberpunk: {
@@ -206,7 +206,7 @@ const themes: Record<ThemeMode, Theme> = {
     borderStyle: 'bold',
     titleDecor: {left: '[ // ', right: ' ]'},
     progress: {filled: '▓', empty: '░', head: '▸'},
-    icons: {ok: '▣', warn: '▲', err: '✕', active: '»'},
+    icons: {ok: '■', warn: '▲', err: '×', active: '»'},
     tagline: {
       ru: '// NETRUNNER DECK v2.077 · ПЕРЕХВАТ ПОТОКА //',
       en: '// NETRUNNER DECK v2.077 · STREAM BREACH //',
@@ -228,12 +228,12 @@ const themes: Record<ThemeMode, Theme> = {
     dimSecondary: false,
     inverseButton: false,
     borderStyle: 'singleDouble',
-    titleDecor: {left: '★ ', right: ' ★'},
-    progress: {filled: '═', empty: '─', head: '◈'},
-    icons: {ok: '★', warn: '!', err: '✖', active: '★'},
+    titleDecor: {left: '* ', right: ' *'},
+    progress: {filled: '═', empty: '─', head: '♦'},
+    icons: {ok: '*', warn: '!', err: '×', active: '*'},
     tagline: {
-      ru: '★ ВЕСТНИК ФРОНТИРА · ДОСТАВКА ВИДЕО ★',
-      en: '★ FRONTIER DISPATCH · VIDEO BOUNTY ★',
+      ru: '* ВЕСТНИК ФРОНТИРА · ДОСТАВКА ВИДЕО *',
+      en: '* FRONTIER DISPATCH · VIDEO BOUNTY *',
     },
   },
 }

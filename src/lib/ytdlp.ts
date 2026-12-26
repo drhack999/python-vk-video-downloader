@@ -9,6 +9,9 @@ import type {Strings} from '../i18n.js'
 import {APP_BIN_DIR, LEGACY_BIN_DIR, type PresetMode} from './config.js'
 import {formatBytes} from './format.js'
 import {resolveEffectiveProxy, stripProxyEnv} from './network.js'
+import {utf8ChildEnv} from './utf8.js'
+
+export const YTDLP_UTF8_ARGS = ['--encoding', 'utf-8'] as const
 
 const RELEASE_BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
 
@@ -140,8 +143,8 @@ export async function probe(
   signal?: AbortSignal,
 ): Promise<ProbeResult> {
   const effective = resolveEffectiveProxy(url, extra.proxy, extra.bypassRuProxy ?? true)
-  const env = effective.stripEnv ? stripProxyEnv(process.env) : process.env
-  const args = ['-J', '--no-playlist', '--no-warnings', ...(extra.cookieArgs ?? []), ...effective.args, url]
+  const env = utf8ChildEnv(effective.stripEnv ? stripProxyEnv(process.env) : process.env)
+  const args = ['-J', '--no-playlist', '--no-warnings', ...YTDLP_UTF8_ARGS, ...(extra.cookieArgs ?? []), ...effective.args, url]
 
   const stdout = await runCapture(ytdlp, args, env, signal)
   let info: VideoInfo
@@ -152,7 +155,7 @@ export async function probe(
   }
 
   const infoJsonPath = path.join(os.tmpdir(), `jsdw-info-${process.pid}-${Date.now()}.json`)
-  await fs.writeFile(infoJsonPath, stdout)
+  await fs.writeFile(infoJsonPath, stdout, 'utf8')
   return {info, infoJsonPath}
 }
 
@@ -163,8 +166,8 @@ export async function probePlaylist(
   signal?: AbortSignal,
 ): Promise<Array<{url: string; title?: string}>> {
   const effective = resolveEffectiveProxy(url, extra.proxy, extra.bypassRuProxy ?? true)
-  const env = effective.stripEnv ? stripProxyEnv(process.env) : process.env
-  const args = ['--flat-playlist', '-J', '--no-warnings', ...(extra.cookieArgs ?? []), ...effective.args, url]
+  const env = utf8ChildEnv(effective.stripEnv ? stripProxyEnv(process.env) : process.env)
+  const args = ['--flat-playlist', '-J', '--no-warnings', ...YTDLP_UTF8_ARGS, ...(extra.cookieArgs ?? []), ...effective.args, url]
 
   const stdout = await runCapture(ytdlp, args, env, signal)
   let data: VideoInfo
@@ -191,8 +194,10 @@ function runCapture(ytdlp: string, args: string[], env: NodeJS.ProcessEnv, signa
     const child = spawn(ytdlp, args, {signal, env, windowsHide: true})
     let out = ''
     let stderr = ''
-    child.stdout.on('data', chunk => (out += chunk.toString('utf8')))
-    child.stderr.on('data', chunk => (stderr += chunk.toString('utf8')))
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => (out += chunk))
+    child.stderr.on('data', (chunk: string) => (stderr += chunk))
     child.on('error', reject)
     child.on('close', code => {
       if (code !== 0) {
@@ -381,12 +386,13 @@ export function download(
   signal?: AbortSignal,
 ): Promise<string> {
   const effective = resolveEffectiveProxy(opts.url, opts.proxy, opts.bypassRuProxy ?? true)
-  const env = effective.stripEnv ? stripProxyEnv(process.env) : process.env
+  const env = utf8ChildEnv(effective.stripEnv ? stripProxyEnv(process.env) : process.env)
 
   const args = [
     ...(opts.infoJsonPath ? ['--load-info-json', opts.infoJsonPath] : [opts.url]),
     ...opts.choice.args,
     ...(opts.cookieArgs ?? []),
+    ...YTDLP_UTF8_ARGS,
     '--no-playlist',
     '--no-warnings',
     '--newline',
@@ -415,8 +421,10 @@ export function download(
     let buffer = ''
     const destinations: string[] = []
 
-    child.stdout.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString('utf8')
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      buffer += chunk
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const rawLine of lines) {
@@ -450,7 +458,7 @@ export function download(
         }
       }
     })
-    child.stderr.on('data', chunk => (stderr += chunk.toString('utf8')))
+    child.stderr.on('data', (chunk: string) => (stderr += chunk))
     child.on('error', reject)
     child.on('close', code => {
       activeChild = undefined

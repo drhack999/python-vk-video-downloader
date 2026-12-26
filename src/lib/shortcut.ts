@@ -39,6 +39,61 @@ export function findIconFile(icon: IconId, appDir?: string): string | undefined 
   return undefined
 }
 
+export type ShortcutSpec = {
+  targetPath: string
+  arguments: string
+  workingDirectory: string
+  iconPath?: string
+  shortcutPath: string
+}
+
+/**
+ * Pure builder for Windows Desktop shortcut targeting conhost.exe so Windows 11
+ * shows the custom JS DW icon on the taskbar instead of Windows Terminal's ">_".
+ */
+export function buildConhostShortcutSpec(opts: {
+  execPath: string
+  appDir: string
+  iconPath?: string
+  systemRoot?: string
+  homedir?: string
+  existsSync?: (p: string) => boolean
+}): ShortcutSpec {
+  const exists = opts.existsSync ?? fs.existsSync
+  const sysRoot = opts.systemRoot ?? process.env.SystemRoot ?? 'C:\\Windows'
+  const conhost = path.join(sysRoot, 'System32', 'conhost.exe')
+  const execDir = path.dirname(opts.execPath)
+  const exeName = path.basename(opts.execPath).toLowerCase()
+  const isBundledExe = exeName === 'js-dw.exe' || exeName.startsWith('js-dw-v')
+  const bundledNextToApp = path.join(opts.appDir, 'js-dw.exe')
+  const distCli = path.join(opts.appDir, 'dist', 'cli.js')
+
+  let appArgs: string
+  let workingDirectory = execDir
+
+  if (isBundledExe) {
+    appArgs = `"${opts.execPath}"`
+    workingDirectory = execDir
+  } else if (exists(bundledNextToApp)) {
+    appArgs = `"${bundledNextToApp}"`
+    workingDirectory = opts.appDir
+  } else if (exists(distCli)) {
+    appArgs = `"${opts.execPath}" "${distCli}"`
+    workingDirectory = opts.appDir
+  } else {
+    appArgs = `"${opts.execPath}"`
+    workingDirectory = opts.appDir
+  }
+
+  return {
+    targetPath: conhost,
+    arguments: appArgs,
+    workingDirectory,
+    iconPath: opts.iconPath,
+    shortcutPath: path.join(opts.homedir ?? os.homedir(), 'Desktop', 'JS DW.lnk'),
+  }
+}
+
 function escapePsSingle(value: string): string {
   return value.replace(/'/g, "''")
 }
@@ -51,43 +106,21 @@ export function createDesktopShortcut(
     return Promise.resolve({ok: false, error: 'Desktop shortcuts are supported on Windows only.'})
   }
 
-  const execDir = path.dirname(process.execPath)
-  const exeName = path.basename(process.execPath).toLowerCase()
-  const isBundledExe = exeName === 'js-dw.exe' || exeName.startsWith('js-dw-v')
-  const bundledNextToApp = path.join(appDir, 'js-dw.exe')
-  const startBat = path.join(appDir, 'start.bat')
-  const distCli = path.join(appDir, 'dist', 'cli.js')
-
-  let targetPath = process.execPath
-  let args = ''
-  let workDir = execDir
-
-  if (isBundledExe) {
-    targetPath = process.execPath
-    workDir = execDir
-  } else if (fs.existsSync(bundledNextToApp)) {
-    targetPath = bundledNextToApp
-    workDir = appDir
-  } else if (fs.existsSync(startBat)) {
-    targetPath = startBat
-    workDir = appDir
-  } else if (fs.existsSync(distCli)) {
-    targetPath = process.execPath
-    args = `"${distCli}"`
-    workDir = appDir
-  }
-
   const iconPath = findIconFile(icon, appDir)
-  const shortcutPath = path.join(os.homedir(), 'Desktop', 'JS DW.lnk')
+  const spec = buildConhostShortcutSpec({
+    execPath: process.execPath,
+    appDir,
+    iconPath,
+  })
 
   const lines = [
     "$ws = New-Object -ComObject WScript.Shell",
-    `$s = $ws.CreateShortcut('${escapePsSingle(shortcutPath)}')`,
-    `$s.TargetPath = '${escapePsSingle(targetPath)}'`,
-    args ? `$s.Arguments = '${escapePsSingle(args)}'` : "$s.Arguments = ''",
-    `$s.WorkingDirectory = '${escapePsSingle(workDir)}'`,
+    `$s = $ws.CreateShortcut('${escapePsSingle(spec.shortcutPath)}')`,
+    `$s.TargetPath = '${escapePsSingle(spec.targetPath)}'`,
+    `$s.Arguments = '${escapePsSingle(spec.arguments)}'`,
+    `$s.WorkingDirectory = '${escapePsSingle(spec.workingDirectory)}'`,
     "$s.Description = 'JS DW - Terminal Media Downloader'",
-    iconPath ? `$s.IconLocation = '${escapePsSingle(iconPath)},0'` : '',
+    spec.iconPath ? `$s.IconLocation = '${escapePsSingle(spec.iconPath)},0'` : '',
     '$s.Save()',
   ].filter(Boolean)
 
@@ -100,7 +133,7 @@ export function createDesktopShortcut(
         if (err) {
           resolve({ok: false, error: (stderr || err.message).trim()})
         } else {
-          resolve({ok: true, shortcutPath, iconPath})
+          resolve({ok: true, shortcutPath: spec.shortcutPath, iconPath})
         }
       },
     )

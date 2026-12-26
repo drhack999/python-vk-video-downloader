@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react'
 import {Text, useInput} from 'ink'
+import {readClipboardAsync} from '../lib/clipboard.js'
 import {normalizeHotkey} from '../lib/hotkeys.js'
 import {stripMouseReports} from '../lib/use-mouse-click.js'
 import {useTheme} from '../theme.js'
@@ -53,42 +54,100 @@ export function TextInput({
   const selection: [number, number] | null =
     anchor !== null && anchor !== cursor ? [Math.min(anchor, cursor), Math.max(anchor, cursor)] : null
 
+  // Track latest text/cursor synchronously so rapid batched keystrokes (e.g. held Backspace in conhost) never drop edits
+  const valueRef = useRef(value)
+  const cursorRef = useRef(cursor)
+  const anchorRef = useRef<number | null>(anchor)
+  valueRef.current = value
+  cursorRef.current = cursor
+  anchorRef.current = anchor
+
+  const currentSelection = (): [number, number] | null => {
+    const a = anchorRef.current
+    const c = cursorRef.current
+    return a !== null && a !== c ? [Math.min(a, c), Math.max(a, c)] : null
+  }
+
   const place = (position: number, selecting = false) => {
+    const v = valueRef.current
+    const nextCursor = Math.max(0, Math.min(v.length, position))
     if (selecting) {
-      if (anchor === null) setAnchorState(cursor)
+      if (anchorRef.current === null) {
+        anchorRef.current = cursorRef.current
+        setAnchorState(cursorRef.current)
+      }
     } else {
+      anchorRef.current = null
       setAnchorState(null)
     }
-    setCursorState(Math.max(0, Math.min(value.length, position)))
+    cursorRef.current = nextCursor
+    setCursorState(nextCursor)
   }
 
   const edit = (next: string, position: number) => {
+    const nextCursor = Math.max(0, Math.min(next.length, position))
+    valueRef.current = next
+    cursorRef.current = nextCursor
+    anchorRef.current = null
     setAnchorState(null)
-    setCursorState(Math.max(0, Math.min(next.length, position)))
+    setCursorState(nextCursor)
     setHistoryPos(null)
     onChange(next)
   }
 
   const recall = (text: string) => {
+    valueRef.current = text
+    cursorRef.current = text.length
+    anchorRef.current = null
     setAnchorState(null)
     setCursorState(text.length)
     onChange(text)
   }
 
-  const removeRange = (start: number, end: number) => edit(value.slice(0, start) + value.slice(end), start)
+  const removeRange = (start: number, end: number) => {
+    const v = valueRef.current
+    edit(v.slice(0, start) + v.slice(end), start)
+  }
+
+  const pasteFromClipboard = () => {
+    void readClipboardAsync().then(raw => {
+      const clean = raw.replace(/[\r\n]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '').trim()
+      if (!clean) return
+      const v = valueRef.current
+      const sel = currentSelection()
+      const [start, end] = sel ?? [cursorRef.current, cursorRef.current]
+      const next = v.slice(0, start) + clean + v.slice(end)
+      edit(next, start + clean.length)
+      if (v === '' && submitOnPaste?.(next.trim())) onSubmit?.(next)
+    })
+  }
 
   useInput(
     (input, key) => {
+      const v = valueRef.current
+      const cur = cursorRef.current
+      const sel = currentSelection()
       if (key.return) {
-        onSubmit?.(value)
+        onSubmit?.(v)
         return
       }
       if (key.tab) {
         onTab?.()
         return
       }
+      // Support Ctrl+V (EN), Ctrl+М (RU), raw SYN (0x16 in conhost), and Shift+Insert
+      if (
+        (key.ctrl && normalizeHotkey(input) === 'v') ||
+        input === '\x16' ||
+        input === '\x1b[2;2~' ||
+        input === '[2;2~'
+      ) {
+        pasteFromClipboard()
+        return
+      }
       if (key.pageUp || key.pageDown) return
       if (key.escape) {
+        anchorRef.current = null
         setAnchorState(null)
         return
       }
@@ -96,7 +155,7 @@ export function TextInput({
       if (key.upArrow || key.downArrow) {
         if (history.length === 0) return
         if (key.upArrow) {
-          if (historyPos === null) draftRef.current = value
+          if (historyPos === null) draftRef.current = v
           const next = historyPos === null ? 0 : Math.min(historyPos + 1, history.length - 1)
           if (next === historyPos) return
           setHistoryPos(next)
@@ -110,50 +169,50 @@ export function TextInput({
       }
 
       if (key.home) return place(0)
-      if (key.end) return place(value.length)
+      if (key.end) return place(v.length)
 
       if (key.leftArrow || key.rightArrow) {
         const dir = key.leftArrow ? -1 : 1
-        if (selection && !key.shift) return place(dir < 0 ? selection[0] : selection[1])
+        if (sel && !key.shift) return place(dir < 0 ? sel[0] : sel[1])
         const byWord = key.meta || key.ctrl
-        const target = byWord ? (dir < 0 ? wordLeft(value, cursor) : wordRight(value, cursor)) : cursor + dir
+        const target = byWord ? (dir < 0 ? wordLeft(v, cur) : wordRight(v, cur)) : cur + dir
         return place(target, key.shift)
       }
 
       if (key.backspace) {
-        if (selection) return removeRange(selection[0], selection[1])
-        return removeRange(key.meta ? wordLeft(value, cursor) : Math.max(0, cursor - 1), cursor)
+        if (sel) return removeRange(sel[0], sel[1])
+        return removeRange(key.meta ? wordLeft(v, cur) : Math.max(0, cur - 1), cur)
       }
       if (key.delete) {
-        if (selection) return removeRange(selection[0], selection[1])
-        return removeRange(cursor, key.meta ? wordRight(value, cursor) : Math.min(value.length, cursor + 1))
+        if (sel) return removeRange(sel[0], sel[1])
+        return removeRange(cur, key.meta ? wordRight(v, cur) : Math.min(v.length, cur + 1))
       }
 
       if (key.ctrl) {
         const k = normalizeHotkey(input)
         if (k === 'a') return place(0)
-        if (k === 'e') return place(value.length)
-        if (k === 'u') return removeRange(0, selection ? selection[1] : cursor)
-        if (k === 'k') return removeRange(selection ? selection[0] : cursor, value.length)
+        if (k === 'e') return place(v.length)
+        if (k === 'u') return removeRange(0, sel ? sel[1] : cur)
+        if (k === 'k') return removeRange(sel ? sel[0] : cur, v.length)
         if (k === 'w') {
-          const end = selection ? selection[1] : cursor
-          return removeRange(wordLeft(value, selection ? selection[0] : cursor), end)
+          const end = sel ? sel[1] : cur
+          return removeRange(wordLeft(v, sel ? sel[0] : cur), end)
         }
         return
       }
       if (key.meta) {
-        if (input === 'b') return place(wordLeft(value, cursor))
-        if (input === 'f') return place(wordRight(value, cursor))
+        if (input === 'b') return place(wordLeft(v, cur))
+        if (input === 'f') return place(wordRight(v, cur))
         return
       }
 
       if (!input) return
       const clean = stripMouseReports(input).replace(/[\r\n]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '')
       if (!clean) return
-      const [start, end] = selection ?? [cursor, cursor]
-      const next = value.slice(0, start) + clean + value.slice(end)
+      const [start, end] = sel ?? [cur, cur]
+      const next = v.slice(0, start) + clean + v.slice(end)
       edit(next, start + clean.length)
-      if (clean.length > 1 && value === '' && submitOnPaste?.(next.trim())) onSubmit?.(next)
+      if (clean.length > 1 && v === '' && submitOnPaste?.(next.trim())) onSubmit?.(next)
     },
     {isActive},
   )

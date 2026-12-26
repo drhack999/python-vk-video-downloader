@@ -171,8 +171,9 @@ fs.writeFileSync(
     '@echo off',
     'chcp 65001 >nul',
     `title JS DW v${version}`,
-    seaBuilt ? '"%~dp0js-dw.exe" %*' : 'node "%~dp0dist\\cli.js" %*',
-    'if errorlevel 1 pause',
+    seaBuilt
+      ? 'if "%~1"=="" (\r\n  start "" "%SystemRoot%\\System32\\conhost.exe" "%~dp0js-dw.exe"\r\n) else (\r\n  "%~dp0js-dw.exe" %*\r\n)'
+      : 'node "%~dp0dist\\cli.js" %*',
     '',
   ].join('\r\n'),
   'utf8',

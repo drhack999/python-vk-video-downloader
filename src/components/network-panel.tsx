@@ -107,7 +107,7 @@ export function NetworkPanelView({
               {report.reachability.map((item, idx) => (
                 <Text key={item.key}>
                   {idx > 0 ? <Text color={theme.gray}>{'   '}</Text> : null}
-                  <Text color={item.ok ? theme.ok : theme.err}>{item.ok ? '●' : '✗'}</Text>
+                  <Text color={item.ok ? theme.ok : theme.err}>{item.ok ? '●' : theme.icons.err}</Text>
                   <Text color={theme.primary}>{` ${item.label}`}</Text>
                   <Text color={theme.gray} dimColor={theme.dimSecondary}>
                     {item.ok ? ` ${item.latencyMs}ms` : ' err'}

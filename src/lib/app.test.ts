@@ -21,12 +21,13 @@ import {
   shouldBypassProxyForUrl,
 } from './network.js'
 import {detectPlatform, extractUrls, isProbablyUrl, looksLikePlaylist} from './platforms.js'
-import {buildGalleryChoices, cleanMediaUrl, extractSafeFolderSlug, routeUrl} from './router.js'
-import {isIconId, themeForIcon} from './shortcut.js'
+import {buildGalleryChoices, cleanMediaUrl, extractSafeFolderSlug, isNoVideoError, routeUrl} from './router.js'
+import {buildConhostShortcutSpec, isIconId, themeForIcon} from './shortcut.js'
 import {formatOsc94} from './taskbar.js'
 import {extractTikTokSlidesFromHtml} from './tiktok-photo.js'
+import {decodeSubprocessBytes, hasReplacementChar, utf8ChildEnv} from './utf8.js'
 import {isNewerVersion} from './update.js'
-import {buildChoices, buildPresetChoice, buildPresets} from './ytdlp.js'
+import {buildChoices, buildPresetChoice, buildPresets, YTDLP_UTF8_ARGS} from './ytdlp.js'
 
 test('parses single and multiple urls with JS DW options including all themes', () => {
   const parsed = parseArgs([
@@ -339,6 +340,30 @@ test('cycles all nine theme modes including icon themes and Anton skins', () => 
   assert.equal(formatOsc94(1, 150), '\x1b]9;4;1;100\x07')
   assert.equal(formatOsc94(2, 100), '\x1b]9;4;2;100\x07')
   assert.equal(formatOsc94(0, 0), '\x1b]9;4;0;0\x07')
+
+  const spec = buildConhostShortcutSpec({
+    execPath: 'C:\\Apps\\JS-DW\\js-dw.exe',
+    appDir: 'C:\\Apps\\JS-DW',
+    iconPath: 'C:\\Apps\\JS-DW\\icons\\obsidian-3d.ico',
+    systemRoot: 'C:\\Windows',
+    homedir: 'C:\\Users\\Demo',
+  })
+  assert.equal(spec.targetPath, 'C:\\Windows\\System32\\conhost.exe')
+  assert.equal(spec.arguments, '"C:\\Apps\\JS-DW\\js-dw.exe"')
+  assert.equal(spec.workingDirectory, 'C:\\Apps\\JS-DW')
+  assert.equal(spec.iconPath, 'C:\\Apps\\JS-DW\\icons\\obsidian-3d.ico')
+  assert.equal(spec.shortcutPath, 'C:\\Users\\Demo\\Desktop\\JS DW.lnk')
+
+  // Verify placeholder stays compact and all theme icons use Consolas-safe glyphs
+  assert.ok(t('ru').placeholder.length <= 50, `RU placeholder too long: ${t('ru').placeholder.length}`)
+  assert.ok(t('en').placeholder.length <= 50, `EN placeholder too long: ${t('en').placeholder.length}`)
+  const missingInConsolas = /[\u25C6\u276F\u2713\u2717\u2726\u25C8\u2756\u2727\u25A3\u2715\u2605\u2716\u21B5]/
+  for (const m of THEME_MODES) {
+    const th = themeFor(m)
+    for (const [k, v] of Object.entries(th.icons)) {
+      assert.equal(missingInConsolas.test(v), false, `Theme ${m} icon.${k} has glyph missing in Consolas: ${v}`)
+    }
+  }
 })
 
 test('normalizes Russian ЙЦУКЕН hotkeys to QWERTY', () => {
@@ -418,4 +443,19 @@ test('cleans Instagram tracking params, parses PolarisLoggedOut slides, and tran
     translateYtDlpError("Instagram 401 Unauthorized: login required", t('en')),
     /Instagram requires login.*Ctrl\+S/,
   )
+})
+
+test('preserves UTF-8 env and flags for Cyrillic yt-dlp/gallery-dl output', () => {
+  const env = utf8ChildEnv({PATH: 'C:\\Windows'})
+  assert.equal(env.PYTHONUTF8, '1')
+  assert.equal(env.PYTHONIOENCODING, 'utf-8')
+  assert.equal(env.PYTHONLEGACYWINDOWSSTDIO, '0')
+  assert.equal(env.PATH, 'C:\\Windows')
+  assert.deepEqual([...YTDLP_UTF8_ARGS], ['--encoding', 'utf-8'])
+  const ruSample = 'Братишкин СМОТРИТ - НАКАЗАЛ ШКОЛЬНИКА за ЧИТЫ в Standoff 2 [MhuownYplYc].mp4'
+  assert.equal(hasReplacementChar(ruSample), false)
+  assert.equal(hasReplacementChar('broken \uFFFD title'), true)
+  assert.equal(decodeSubprocessBytes(Buffer.from(ruSample, 'utf8')), ruSample)
+  assert.equal(decodeSubprocessBytes(Buffer.from([0xd2, 0xe5, 0xf1, 0xf2])), 'Тест')
+  assert.equal(isNoVideoError('Instagram sent an empty media response'), true)
 })

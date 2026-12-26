@@ -7,6 +7,7 @@ import {pipeline} from 'node:stream/promises'
 import {APP_BIN_DIR, LEGACY_BIN_DIR} from './config.js'
 import {resolveEffectiveProxy, stripProxyEnv} from './network.js'
 import {extractSafeFolderSlug} from './router.js'
+import {decodeSubprocessBytes, utf8ChildEnv} from './utf8.js'
 
 const GALLERY_DL_RELEASE_BASE = 'https://github.com/gdl-org/builds/releases/latest/download'
 
@@ -111,7 +112,7 @@ export async function downloadWithGalleryDl(
   await fs.mkdir(targetDir, {recursive: true})
 
   const effectiveProxy = resolveEffectiveProxy(opts.url, opts.proxy, opts.bypassRuProxy ?? true)
-  const env = effectiveProxy.stripEnv ? stripProxyEnv(process.env) : process.env
+  const env = utf8ChildEnv(effectiveProxy.stripEnv ? stripProxyEnv(process.env) : process.env)
 
   const args: string[] = [
     '--config-ignore',
@@ -143,8 +144,8 @@ export async function downloadWithGalleryDl(
     const child = spawn(opts.galleryDl, args, {signal, env, windowsHide: true})
     activeGalleryChild = child
 
-    let stdoutBuf = ''
-    let stderr = ''
+    let stdoutBuf: Buffer = Buffer.alloc(0)
+    const stderrChunks: Buffer[] = []
     const files: string[] = []
 
     const pushLine = (raw: string) => {
@@ -161,14 +162,18 @@ export async function downloadWithGalleryDl(
     }
 
     child.stdout.on('data', (chunk: Buffer) => {
-      stdoutBuf += chunk.toString('utf8')
-      const lines = stdoutBuf.split(/\r?\n/)
-      stdoutBuf = lines.pop() ?? ''
-      for (const line of lines) pushLine(line)
+      stdoutBuf = Buffer.concat([stdoutBuf, chunk])
+      let nl = stdoutBuf.indexOf(0x0a)
+      while (nl !== -1) {
+        const lineBuf = stdoutBuf.subarray(0, nl)
+        stdoutBuf = stdoutBuf.subarray(nl + 1)
+        pushLine(decodeSubprocessBytes(lineBuf))
+        nl = stdoutBuf.indexOf(0x0a)
+      }
     })
 
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
+      stderrChunks.push(chunk)
     })
 
     child.on('error', err => {
@@ -178,7 +183,7 @@ export async function downloadWithGalleryDl(
 
     child.on('close', code => {
       activeGalleryChild = undefined
-      if (stdoutBuf.trim()) pushLine(stdoutBuf)
+      if (stdoutBuf.length > 0) pushLine(decodeSubprocessBytes(stdoutBuf))
       if (signal?.aborted) {
         reject(new Error('Download cancelled.'))
         return
@@ -187,6 +192,7 @@ export async function downloadWithGalleryDl(
         resolve({folder: targetDir, files})
         return
       }
+      const stderr = decodeSubprocessBytes(Buffer.concat(stderrChunks))
       const errText = cleanGalleryDlError(stderr) || `gallery-dl exited with code ${code}`
       reject(new Error(files.length === 0 && code === 0 ? 'No media files found for this link.' : errText))
     })
@@ -209,16 +215,22 @@ function runText(cmd: string, args: string[], timeoutMs = 60_000, signal?: Abort
   return new Promise(resolve => {
     let child
     try {
-      child = spawn(cmd, args, {timeout: timeoutMs, signal, windowsHide: true})
+      child = spawn(cmd, args, {timeout: timeoutMs, signal, env: utf8ChildEnv(process.env), windowsHide: true})
     } catch (err) {
       resolve({code: 1, output: err instanceof Error ? err.message : String(err)})
       return
     }
-    let combined = ''
-    child.stdout?.on('data', chunk => (combined += chunk.toString('utf8')))
-    child.stderr?.on('data', chunk => (combined += chunk.toString('utf8')))
+    const outChunks: Buffer[] = []
+    const errChunks: Buffer[] = []
+    child.stdout?.on('data', (chunk: Buffer) => outChunks.push(chunk))
+    child.stderr?.on('data', (chunk: Buffer) => errChunks.push(chunk))
     child.on('error', err => resolve({code: 1, output: err.message}))
-    child.on('close', code => resolve({code: code ?? 1, output: combined.trim()}))
+    child.on('close', code => {
+      const combined = [decodeSubprocessBytes(Buffer.concat(outChunks)), decodeSubprocessBytes(Buffer.concat(errChunks))]
+        .filter(Boolean)
+        .join('\n')
+      resolve({code: code ?? 1, output: combined.trim()})
+    })
   })
 }
 

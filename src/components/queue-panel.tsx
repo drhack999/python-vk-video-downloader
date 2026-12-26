@@ -176,7 +176,7 @@ export function QueuePanel({
               borderBackgroundColor={theme.background}
               paddingX={2}
             >
-              <Text bold color={theme.primary}>{`↵ ${dict.queueStart}`}</Text>
+              <Text bold color={theme.primary}>{`Enter ${dict.queueStart}`}</Text>
             </Box>
             <Box
               borderStyle={theme.borderStyle}
@@ -193,7 +193,7 @@ export function QueuePanel({
 
       {warning ? (
         <Box marginTop={1}>
-          <Text color={theme.warn}>{`✗ ${warning}`}</Text>
+          <Text color={theme.warn}>{`${theme.icons.err} ${warning}`}</Text>
         </Box>
       ) : null}
     </Box>

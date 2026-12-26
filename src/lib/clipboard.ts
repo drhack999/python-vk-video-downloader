@@ -11,7 +11,7 @@ const COMMANDS: Array<[string, string[]]> =
               '-NoProfile',
               '-NonInteractive',
               '-Command',
-              '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw',
+              '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; $c = Get-Clipboard -Raw; if ($null -ne $c) { [Console]::Write($c) }',
             ],
           ],
         ]

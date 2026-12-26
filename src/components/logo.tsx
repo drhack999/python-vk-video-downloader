@@ -12,9 +12,9 @@ const DEFAULT_ART = [
 // Preserves Anton's themed skins (genshin, cyberpunk, rdr) around the JS DW wordmark
 const THEME_ART: Partial<Record<ThemeMode, string[]>> = {
   genshin: [
-    '   ✦     █ ▄▀▀   █▀▄ ▓   ▓   ✦   ',
-    ' ✦ ◈ ✦ ▄ █ ▀▀▄   █ ▓ █ ▄ █ ✦ ◈ ✦ ',
-    '   ✦    ▀  ▀▀    ▀▀   ▀ ▀    ✦   ',
+    '   *     █ ▄▀▀   █▀▄ ▓   ▓   *   ',
+    ' * ♦ * ▄ █ ▀▀▄   █ ▓ █ ▄ █ * ♦ * ',
+    '   *    ▀  ▀▀    ▀▀   ▀ ▀    *   ',
   ],
   cyberpunk: [
     '//█▀    █ ▄▀▀   █▀▄ ▓   ▓  ▀█//',
@@ -22,9 +22,9 @@ const THEME_ART: Partial<Record<ThemeMode, string[]>> = {
     '//█▄   ▀  ▀▀    ▀▀   ▀ ▀   ▄█//',
   ],
   rdr: [
-    '═★═     █ ▄▀▀   █▀▄ ▓   ▓   ═★═',
-    '«◈»   ▄ █ ▀▀▄   █ ▓ █ ▄ █   «◈»',
-    '═★═    ▀  ▀▀    ▀▀   ▀ ▀    ═★═',
+    '═*═     █ ▄▀▀   █▀▄ ▓   ▓   ═*═',
+    '«♦»   ▄ █ ▀▀▄   █ ▓ █ ▄ █   «♦»',
+    '═*═    ▀  ▀▀    ▀▀   ▀ ▀    ═*═',
   ],
 }
 
@@ -36,7 +36,7 @@ const TILT = 2
 const HALF = 2.4
 const LIGHTER: Record<string, string> = {'█': '▒', '▓': '░'}
 const HALF_BLOCKS = new Set(['▀', '▄'])
-const ORNAMENTS = new Set(['✦', '◈', '★', '═', '«', '»', '/', '>', '<'])
+const ORNAMENTS = new Set(['*', '♦', '═', '«', '»', '/', '>', '<'])
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3)
 
